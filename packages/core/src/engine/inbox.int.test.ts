@@ -146,7 +146,9 @@ describe('inbox sync', () => {
     const { box, campaign: c } = await setup('Inbox Two', ['marcus@tidewater.test'])
     await run(box.id, MONDAY_9, new Date(MONDAY_9.getTime() + days(2) - 60_000))
     // Step 2 is queued but not sent yet when the reply arrives.
-    const { queued } = await schedulerTick(new Date(MONDAY_9.getTime() + days(2) + 30 * 60_000))
+    const at = new Date(MONDAY_9.getTime() + days(2) + 30 * 60_000)
+    await syncMailbox(box.id, at)
+    const { queued } = await schedulerTick(at)
     expect(queued).toHaveLength(1)
     fake.deliver(
       box.email,
@@ -242,5 +244,37 @@ describe('inbox sync', () => {
     )
     expect(fake.sent).toHaveLength(1)
     expect(await stateOf(c.id, 'ines@lead.test')).toMatchObject({ state: 'unsubscribed' })
+  })
+
+  it('skips an email it cannot store and still reads the ones after it', async () => {
+    const { box, campaign: c } = await setup('Inbox Five', ['ola@lead.test'])
+    await run(box.id, MONDAY_9, new Date(MONDAY_9.getTime() + 30 * 60_000))
+    const first = fake.sent[0]!
+    // NUL bytes are stripped, so this one is stored too.
+    fake.deliver(
+      box.email,
+      replyEml({
+        from: 'ola@lead.test',
+        to: box.email,
+        subject: 'Re: x',
+        body: 'odd\u0000bytes',
+        inReplyTo: first.messageId,
+      }),
+    )
+    fake.deliver(box.email, 'not an email at all \u0000\u0000')
+    fake.deliver(
+      box.email,
+      replyEml({
+        from: 'ola@lead.test',
+        to: box.email,
+        subject: 'Re: Freight',
+        inReplyTo: first.messageId,
+      }),
+    )
+    const res = await syncMailbox(box.id, new Date(MONDAY_9.getTime() + 40 * 60_000))
+    expect(res.handled).toBe(3)
+    expect(await stateOf(c.id, 'ola@lead.test')).toMatchObject({ state: 'replied' })
+    const [m] = await getDb().select().from(mailbox).where(eq(mailbox.id, box.id))
+    expect(m!.imapLastUid).toBeGreaterThan(0)
   })
 })

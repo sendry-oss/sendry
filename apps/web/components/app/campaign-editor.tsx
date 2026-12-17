@@ -87,7 +87,6 @@ type Tab = (typeof TABS)[number]
 
 export function CampaignEditor({
   campaign,
-  problems,
   mailboxes,
   lists,
   leads,
@@ -97,7 +96,6 @@ export function CampaignEditor({
 }: {
   preview: Preview | null
   campaign: CampaignView
-  problems: string[]
   mailboxes: MailboxOption[]
   lists: ListOption[]
   leads: CampaignLeadRow[]
@@ -105,9 +103,10 @@ export function CampaignEditor({
   variables: string[]
 }) {
   const [tab, setTab] = useState<Tab>('Sequence')
+  const draft = useSequenceDraft(campaign.id, campaign.steps, preview)
   return (
     <div className="grid gap-8">
-      <Overview campaign={campaign} problems={problems} />
+      <Overview campaign={campaign} flush={draft.flush} />
       <div className="grid gap-6">
         <LayoutGroup id="campaign-tabs">
           <div role="tablist" className="flex gap-1 border-b">
@@ -152,7 +151,7 @@ export function CampaignEditor({
                 campaign={campaign}
                 mailboxes={mailboxes}
                 variables={variables}
-                initialPreview={preview}
+                draft={draft}
               />
             )}
             {tab === 'Leads' && <LeadsTab campaign={campaign} lists={lists} leads={leads} />}
@@ -169,7 +168,13 @@ export function CampaignEditor({
 // ---------------------------------------------------------------------------------------------
 // Overview and launch
 
-function Overview({ campaign: c, problems }: { campaign: CampaignView; problems: string[] }) {
+function Overview({
+  campaign: c,
+  flush,
+}: {
+  campaign: CampaignView
+  flush: () => Promise<boolean>
+}) {
   const s = c.stats
   const finished = s.leads - s.active
   const figures = [
@@ -209,7 +214,7 @@ function Overview({ campaign: c, problems }: { campaign: CampaignView; problems:
             )}
           </p>
         </div>
-        <LaunchControl campaign={c} problems={problems} />
+        <LaunchControl campaign={c} flush={flush} />
       </div>
       <dl className="bg-border grid grid-cols-2 gap-px overflow-hidden rounded-xl border sm:grid-cols-5">
         {figures.map((f) => (
@@ -226,9 +231,15 @@ function Overview({ campaign: c, problems }: { campaign: CampaignView; problems:
   )
 }
 
-function LaunchControl({ campaign: c, problems }: { campaign: CampaignView; problems: string[] }) {
+function LaunchControl({
+  campaign: c,
+  flush,
+}: {
+  campaign: CampaignView
+  flush: () => Promise<boolean>
+}) {
   const [pending, exec] = useAction()
-  const [open, setOpen] = useState(false)
+  const [problems, setProblems] = useState<string[]>([])
   if (c.status === 'completed' || c.status === 'archived') return null
   if (c.status === 'active') {
     return (
@@ -250,15 +261,27 @@ function LaunchControl({ campaign: c, problems }: { campaign: CampaignView; prob
         size="sm"
         disabled={pending}
         onClick={() =>
-          problems.length
-            ? setOpen(true)
-            : exec(() => launchCampaignAction(c.id), c.status === 'paused' ? 'Resumed' : 'Launched')
+          exec(
+            async () => {
+              // Launch what is on screen: save any edit still waiting first.
+              if (!(await flush()))
+                return { ok: false as const, error: 'Could not save the sequence' }
+              return launchCampaignAction(c.id)
+            },
+            undefined,
+            (r) => {
+              if (!r.ok) return
+              const found = (r.data as { problems: string[] } | undefined)?.problems ?? []
+              if (found.length) setProblems(found)
+              else toast.success(c.status === 'paused' ? 'Resumed' : 'Launched')
+            },
+          )
         }
       >
         <Play />
         {label}
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={problems.length > 0} onOpenChange={(o) => !o && setProblems([])}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
             <DialogTitle>Not ready to {label.toLowerCase()}</DialogTitle>
@@ -273,7 +296,7 @@ function LaunchControl({ campaign: c, problems }: { campaign: CampaignView; prob
             ))}
           </ul>
           <DialogFooter>
-            <Button onClick={() => setOpen(false)}>Got it</Button>
+            <Button onClick={() => setProblems([])}>Got it</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -295,69 +318,114 @@ function dayOf(steps: StepDraft[], i: number) {
   return steps.slice(1, i + 1).reduce((d, s) => d + s.waitDays, 0)
 }
 
-function SequenceEditor({
-  campaign: c,
-  mailboxes,
-  variables,
-  initialPreview,
-}: {
-  campaign: CampaignView
-  mailboxes: MailboxOption[]
-  variables: string[]
-  initialPreview: Preview | null
-}) {
-  const [steps, setSteps] = useState<StepDraft[]>(c.steps)
+/**
+ * The sequence being edited. Lives above the tabs so switching tabs keeps unsaved text, saves
+ * run one at a time in the order they were made, and `flush` saves anything pending (used
+ * before launch and when leaving the page).
+ */
+function useSequenceDraft(
+  campaignId: string,
+  initialSteps: StepDraft[],
+  initialPreview: Preview | null,
+) {
+  const [steps, setSteps] = useState<StepDraft[]>(initialSteps)
   const [active, setActive] = useState(0)
   const [saved, setSaved] = useState<'saved' | 'dirty' | 'saving'>('saved')
   const [preview, setPreview] = useState<Preview | null>(initialPreview)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const fields = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | null>>({})
-  const focused = useRef<string>('body-0')
-  const live = c.status === 'active'
+  const latest = useRef(initialSteps)
+  const dirty = useRef(false)
+  const chain = useRef<Promise<boolean>>(Promise.resolve(true))
+  const seq = useRef(0)
 
   const refreshPreview = async (position: number) => {
-    const res = await previewStepAction(c.id, position)
+    const res = await previewStepAction(campaignId, position)
     if (res.ok) setPreview(res.data)
   }
 
-  const save = async (next: StepDraft[], position = active) => {
+  const save = (next: StepDraft[], position: number) => {
+    const n = ++seq.current
+    dirty.current = false
     setSaved('saving')
-    const res = await saveSequenceAction(c.id, next)
-    if (!res.ok) {
-      toast.error(res.error)
-      setSaved('dirty')
-      return false
-    }
-    setSaved('saved')
-    await refreshPreview(Math.min(position, next.length - 1))
-    return true
+    chain.current = chain.current.then(async () => {
+      const res = await saveSequenceAction(campaignId, next)
+      // A newer save is queued behind this one: let it report.
+      if (n !== seq.current) return res.ok
+      if (!res.ok) {
+        toast.error(res.error)
+        dirty.current = true
+        setSaved('dirty')
+        return false
+      }
+      setSaved('saved')
+      await refreshPreview(Math.min(position, next.length - 1))
+      return true
+    })
+    return chain.current
   }
 
   const update = (i: number, patch: Partial<StepDraft>) => {
-    const next = steps.map((s, j) => (j === i ? { ...s, ...patch } : s))
+    const next = latest.current.map((s, j) => (j === i ? { ...s, ...patch } : s))
+    latest.current = next
     setSteps(next)
+    dirty.current = true
     setSaved('dirty')
     clearTimeout(timer.current)
     timer.current = setTimeout(() => void save(next, i), 700)
   }
 
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const flush = () => {
+    clearTimeout(timer.current)
+    return dirty.current ? save(latest.current, active) : chain.current
+  }
+
+  const structural = async (next: StepDraft[], nextActive: number) => {
+    clearTimeout(timer.current)
+    const prev = latest.current
+    latest.current = next
+    setSteps(next)
+    setActive(nextActive)
+    if (!(await save(next, nextActive))) {
+      latest.current = prev
+      setSteps(prev)
+      setActive(Math.min(nextActive, prev.length - 1))
+    }
+  }
 
   const select = (i: number) => {
     setActive(i)
     void refreshPreview(i)
   }
 
-  const structural = async (next: StepDraft[], nextActive: number) => {
-    clearTimeout(timer.current)
-    const prev = steps
-    setSteps(next)
-    setActive(nextActive)
-    if (!(await save(next, nextActive))) {
-      setSteps(prev)
-      setActive(Math.min(nextActive, prev.length - 1))
-    }
-  }
+  // Leaving the page with an edit still waiting: save it anyway.
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current)
+      if (dirty.current) void saveSequenceAction(campaignId, latest.current)
+    },
+    [campaignId],
+  )
+
+  return { steps, active, saved, preview, update, flush, structural, select }
+}
+
+type SequenceDraft = ReturnType<typeof useSequenceDraft>
+
+function SequenceEditor({
+  campaign: c,
+  mailboxes,
+  variables,
+  draft,
+}: {
+  campaign: CampaignView
+  mailboxes: MailboxOption[]
+  variables: string[]
+  draft: SequenceDraft
+}) {
+  const { steps, active, saved, preview, update, structural, select } = draft
+  const fields = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | null>>({})
+  const focused = useRef<string>('body-0')
+  const live = c.status === 'active'
 
   const insertVariable = (name: string) => {
     const key = focused.current
@@ -530,11 +598,7 @@ function SequenceEditor({
         position={active}
         preview={preview}
         mailboxes={mailboxes.filter((m) => c.mailboxIds.includes(m.id))}
-        flush={async () => {
-          if (saved === 'saved') return true
-          clearTimeout(timer.current)
-          return save(steps)
-        }}
+        flush={draft.flush}
       />
     </div>
   )

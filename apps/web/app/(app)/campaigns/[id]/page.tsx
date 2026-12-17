@@ -4,7 +4,6 @@ import { Suspense } from 'react'
 import {
   customFieldKeys,
   getCampaign,
-  launchProblems,
   listCampaignLeads,
   listLists,
   listMailboxes,
@@ -50,8 +49,7 @@ async function Content({ params }: { params: Params }) {
     if (err instanceof SendryError && err.code === 'not_found') notFound()
     throw err
   }
-  const [problems, mailboxes, lists, leads, custom, preview] = await Promise.all([
-    launchProblems(ctx, id),
+  const [mailboxes, lists, leads, custom, preview] = await Promise.all([
     listMailboxes(ctx),
     listLists(ctx),
     listCampaignLeads(ctx, id, { limit: 200 }),
@@ -85,7 +83,6 @@ async function Content({ params }: { params: Params }) {
             mailboxIds: campaign.mailboxIds,
             stats: campaign.stats,
           }}
-          problems={problems}
           mailboxes={mailboxes.map((m) => ({
             id: m.id,
             email: m.email,

@@ -23,6 +23,7 @@ import { importLeads } from '../leads'
 import { createMailbox, setMailboxStatus } from '../mailboxes'
 import { listUserWorkspaces } from '../workspaces'
 import { checkBounceRate } from './bounce-guard'
+import { mailboxesDueForSync, syncMailbox } from './inbox'
 import { setMailProvider, SendError } from './provider'
 import { reconcileSending, schedulerTick, sendMessage, sweepQueued } from './send'
 import { isInWindow, zonedParts } from './time'
@@ -109,6 +110,9 @@ async function setup(ctx: Ctx, opts: { leads: number; mailboxes: string[]; daily
 async function run(from: Date, until: Date, stepMs = 15 * 60_000) {
   let now = from
   while (now < until) {
+    // Inboxes sync every pass, as the worker does; follow-ups wait for a current sync.
+    for (const id of await mailboxesDueForSync(now, 0))
+      await syncMailbox(id, now).catch(() => undefined)
     // Retries and lost jobs come back through the sweeper, as BullMQ would redeliver them.
     for (const id of await sweepQueued(now)) await sendMessage(id, now)
     const { queued } = await schedulerTick(now)
@@ -387,5 +391,23 @@ describe('send engine', () => {
     expect(b!.statusReason).toMatch(/4 of 101 emails bounced/)
     const [camp] = await getDb().select().from(campaign).where(eq(campaign.id, c.id))
     expect(camp!.status).toBe('paused')
+  })
+
+  it('holds follow-ups while a mailbox cannot read its replies', async () => {
+    const ctx = await ownerCtx('Engine Twelve')
+    const { boxes, campaign: c } = await setup(ctx, { leads: 1, mailboxes: ['k@outbound.test'] })
+    await launchCampaign(ctx, c.id, MONDAY_9)
+    await run(MONDAY_9, new Date(MONDAY_9.getTime() + 30 * 60_000))
+    expect(fake.sent).toHaveLength(1)
+    // Step 2 is due, but the inbox last synced an hour ago: nothing goes out.
+    const due = new Date(MONDAY_9.getTime() + days(2) + 60 * 60_000)
+    await getDb()
+      .update(mailbox)
+      .set({ lastSyncedAt: new Date(due.getTime() - 60 * 60_000) })
+      .where(eq(mailbox.id, boxes[0]!.id))
+    expect((await schedulerTick(due)).queued).toEqual([])
+    // Once replies are read again, it sends.
+    await syncMailbox(boxes[0]!.id, due)
+    expect((await schedulerTick(due)).queued).toHaveLength(1)
   })
 })

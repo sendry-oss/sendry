@@ -1,3 +1,6 @@
+import { simpleParser } from 'mailparser'
+import { dsnEml, replyEml } from '../../../../test/eml'
+import { classifyInbound } from './inbox'
 import { describe, expect, it } from 'vitest'
 import { missingVariables, renderTemplate, templateVariables } from './template'
 import {
@@ -88,5 +91,45 @@ describe('template', () => {
     const t = 'Hi {{firstName}}, {{title | friend}} at {{company}} {{city}}'
     expect(templateVariables(t)).toEqual(['firstName', 'title', 'company', 'city'])
     expect(missingVariables(t, vars)).toEqual(['city'])
+  })
+})
+
+describe('classifyInbound', () => {
+  const parse = async (raw: string) => classifyInbound(await simpleParser(raw))
+  it('trusts headers and standard subjects for automatic replies, not wording', async () => {
+    const human = replyEml({
+      from: 'dana@lead.test',
+      to: 'maya@outbound.test',
+      subject: 'Re: Freight',
+      body: "I'm away next week, call me after the 12th.",
+    })
+    expect((await parse(human)).kind).toBe('reply')
+    const ooo = replyEml({
+      from: 'dana@lead.test',
+      to: 'maya@outbound.test',
+      subject: 'Automatic reply: Freight',
+      body: 'I am out of the office.',
+    })
+    expect((await parse(ooo)).kind).toBe('auto_reply')
+    const header = replyEml({
+      from: 'dana@lead.test',
+      to: 'maya@outbound.test',
+      subject: 'Re: Freight',
+      headers: 'Auto-Submitted: auto-replied',
+    })
+    expect((await parse(header)).kind).toBe('auto_reply')
+  })
+  it('reads the failed recipient and original Message-ID from a DSN', async () => {
+    const res = await parse(
+      dsnEml({
+        to: 'maya@outbound.test',
+        failed: 'gone@lead.test',
+        originalId: '<x@outbound.test>',
+      }),
+    )
+    expect(res).toMatchObject({
+      kind: 'bounce',
+      bounce: { recipient: 'gone@lead.test', originalMessageId: '<x@outbound.test>', hard: true },
+    })
   })
 })

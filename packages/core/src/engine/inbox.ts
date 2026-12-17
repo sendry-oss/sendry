@@ -4,7 +4,7 @@
  * request unsubscribes them. See docs/ARCHITECTURE.md, "Inbox sync, replies and bounces".
  */
 import { simpleParser, type ParsedMail } from 'mailparser'
-import { and, desc, eq, getDb, inArray, lt, or, isNull, sql } from '@sendry/db'
+import { and, desc, eq, getDb, inArray, isNull, lt, lte, or, sql } from '@sendry/db'
 import {
   campaign,
   campaignLead,
@@ -53,17 +53,20 @@ const header = (mail: ParsedMail, name: string) => {
 const BOUNCE_FROM = /^(mailer-daemon|postmaster|mail-daemon|bounce|bounces|noreply-dmarc)/i
 const BOUNCE_SUBJECT =
   /(undeliver|delivery status notification|delivery has failed|failure notice|returned mail|mail delivery (failed|subsystem)|could not be delivered|address not found|message not delivered)/i
+// Subjects mail clients put on automatic replies. Body wording is not used: a person writing
+// "I'm away next week, call me after" is replying, and treating it as automatic would keep
+// the follow-ups going.
 const AUTO_SUBJECT =
-  /^(out of (the )?office|automatic reply|auto(matic)?[- ]?(reply|response)|autoreply|abwesenheit|absence|on (vacation|leave)|away from)/i
-const AUTO_BODY =
-  /\b(out of (the )?office|on (annual |parental )?leave|limited access to (my )?email|i('| a)m away)\b/i
+  /^(out of (the )?office|automatic reply|auto(matic)?[- ]?(reply|response)|autoreply|abwesenheitsnotiz|réponse automatique|respuesta automática)\b/i
 const UNSUBSCRIBE_BODY =
   /^\s*(unsubscribe|remove me|stop( emailing)?( me)?|take me off|please remove|not interested,? (please )?remove)\b/i
 
 export function classifyInbound(mail: ParsedMail): Inbound {
   const from = mail.from?.value[0]?.address?.toLowerCase() ?? null
-  const subject = mail.subject ?? ''
-  const text = (mail.text ?? '').slice(0, 100_000)
+  // Postgres text can't hold NUL bytes, which broken mailers sometimes send.
+  const clean = (v: string) => v.replaceAll('\u0000', '')
+  const subject = clean(mail.subject ?? '')
+  const text = clean(mail.text ?? '').slice(0, 100_000)
   const base = {
     messageId: mail.messageId ?? null,
     inReplyTo: [...ids(mail.inReplyTo), ...ids(mail.references)],
@@ -90,8 +93,7 @@ export function classifyInbound(mail: ParsedMail): Inbound {
     mail.headers.has('x-autoreply') ||
     mail.headers.has('x-autorespond') ||
     ['auto_reply', 'bulk', 'junk'].includes(precedence) ||
-    AUTO_SUBJECT.test(subject.replace(/^(re|aw|fw|fwd):\s*/i, '')) ||
-    AUTO_BODY.test(text.slice(0, 600))
+    AUTO_SUBJECT.test(subject.replace(/^(re|aw|fw|fwd):\s*/i, ''))
   ) {
     return { ...base, kind: 'auto_reply' }
   }
@@ -170,6 +172,8 @@ async function findOriginal(box: MailboxRow, inbound: Inbound): Promise<Outbound
         eq(message.direction, 'outbound'),
         eq(message.toEmail, address),
         inArray(message.status, ['sent', 'bounced']),
+        // Only an email sent before this one arrived can be what it answers.
+        ...(inbound.date ? [lte(message.sentAt, inbound.date)] : []),
       ),
     )
     .orderBy(desc(message.sentAt))
@@ -332,9 +336,18 @@ export async function syncMailbox(mailboxId: string, now = new Date()) {
     throw err
   }
   const counts: Record<string, number> = {}
+  let failed = 0
   for (const m of fetched.messages) {
-    const res = await handleInbound(box, m.source, now)
-    if (res.matched) counts[res.kind] = (counts[res.kind] ?? 0) + 1
+    // One unreadable email must not block every email after it: skip it and move on.
+    try {
+      const res = await handleInbound(box, m.source, now)
+      if (res.matched) counts[res.kind] = (counts[res.kind] ?? 0) + 1
+    } catch (err) {
+      failed++
+      console.warn(
+        `Skipped inbound email uid ${m.uid} in mailbox ${box.id}: ${String(err).slice(0, 200)}`,
+      )
+    }
     await db
       .update(mailbox)
       .set({ imapUidValidity: fetched.uidValidity, imapLastUid: m.uid })
@@ -348,7 +361,7 @@ export async function syncMailbox(mailboxId: string, now = new Date()) {
       lastSyncedAt: now,
     })
     .where(eq(mailbox.id, box.id))
-  return { handled: fetched.messages.length, ...counts }
+  return { handled: fetched.messages.length, failed, ...counts }
 }
 
 /** Mailboxes due for a sync: sending or paused (replies still matter), not synced recently. */

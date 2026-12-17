@@ -12,6 +12,8 @@ export type ServerConfig = {
   secure: boolean
   user: string
   password: string
+  /** Accept a self-signed or otherwise unverifiable certificate. For test and private servers. */
+  allowInvalidCertificate?: boolean
 }
 
 export type OutgoingEmail = {
@@ -73,7 +75,31 @@ export interface MailProvider {
 
 const TIMEOUT_MS = 20_000
 
-function transport(c: ServerConfig) {
+type NodemailerLogger = Record<
+  'level' | 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal',
+  (...args: unknown[]) => void
+>
+
+/**
+ * `stage.dataStarted` turns true when the server answers DATA with 354, the point after which
+ * the message may have been delivered even if the connection breaks before the final reply.
+ */
+function transport(c: ServerConfig, stage?: { dataStarted: boolean }) {
+  const noop = () => undefined
+  const watch = (entry: unknown, msg: unknown) => {
+    if (stage && (entry as { tnx?: string })?.tnx === 'server' && /^354/.test(String(msg))) {
+      stage.dataStarted = true
+    }
+  }
+  const logger: NodemailerLogger = {
+    level: noop,
+    trace: watch,
+    debug: watch,
+    info: watch,
+    warn: noop,
+    error: noop,
+    fatal: noop,
+  }
   return nodemailer.createTransport({
     host: c.host,
     port: c.port,
@@ -82,8 +108,8 @@ function transport(c: ServerConfig) {
     connectionTimeout: TIMEOUT_MS,
     greetingTimeout: TIMEOUT_MS,
     socketTimeout: TIMEOUT_MS * 2,
-    // Self-hosters often run mail on private hosts; certificate problems surface as errors.
-    tls: { minVersion: 'TLSv1.2' },
+    tls: { minVersion: 'TLSv1.2', rejectUnauthorized: !c.allowInvalidCertificate },
+    ...(stage ? { logger: logger as never, debug: true } : {}),
   })
 }
 
@@ -97,12 +123,22 @@ const PRE_SEND_ERRNOS = new Set([
   'ENETUNREACH',
 ])
 
-export function classifySmtpError(err: unknown): SendError {
+/**
+ * Enhanced status codes (RFC 3463) that mean the address itself is bad. Others at RCPT TO, like
+ * 5.7.x policy or 5.2.x mailbox-full refusals, say nothing reliable about the address.
+ */
+const BAD_ADDRESS = /\b5\.1\.(1|2|3|6|10)\b/
+
+/**
+ * Classifies an SMTP failure. `dataStarted` says whether the server had accepted DATA (354):
+ * only then can a failure without a reply mean the message was delivered anyway.
+ */
+export function classifySmtpError(err: unknown, dataStarted = false): SendError {
   const e = err as {
     responseCode?: number
     code?: string
     command?: string
-    errno?: string | number
+    response?: string
     message?: string
   }
   const code = e.responseCode
@@ -111,16 +147,14 @@ export function classifySmtpError(err: unknown): SendError {
     return new SendError(message, 'auth', code)
   if (code && code >= 400 && code < 500) return new SendError(message, 'transient', code)
   if (code && code >= 500) {
-    if (e.command === 'RCPT TO') return new SendError(message, 'permanent', code)
+    const reply = `${e.response ?? ''} ${message}`
+    // A recipient refusal is a bounce when it names a bad address, or gives no detail at all.
+    if (e.command === 'RCPT TO' && (BAD_ADDRESS.test(reply) || !/\b5\.\d+\.\d+\b/.test(reply)))
+      return new SendError(message, 'permanent', code)
     return new SendError(message, 'rejected', code)
   }
-  // No reply from the server.
-  if (e.command === 'API' || (e.code && PRE_SEND_CODES.has(e.code)))
-    return new SendError(message, 'transient')
-  const errno = String(e.errno ?? '')
-  if (PRE_SEND_ERRNOS.has(errno) || [...PRE_SEND_ERRNOS].some((x) => message.includes(x)))
-    return new SendError(message, 'transient')
-  return new SendError(message, 'unknown')
+  // No reply. Before DATA nothing was handed over: safe to retry. After it, maybe delivered.
+  return new SendError(message, dataStarted ? 'unknown' : 'transient')
 }
 
 function imapClient(c: ServerConfig) {
@@ -133,6 +167,7 @@ function imapClient(c: ServerConfig) {
     connectionTimeout: TIMEOUT_MS,
     greetingTimeout: TIMEOUT_MS,
     socketTimeout: TIMEOUT_MS * 3,
+    tls: { rejectUnauthorized: !c.allowInvalidCertificate },
   })
 }
 
@@ -164,8 +199,9 @@ export const smtpImapProvider: MailProvider = {
   },
 
   async send(c, email) {
+    const stage = { dataStarted: false }
     try {
-      const info = await transport(c).sendMail({
+      const info = await transport(c, stage).sendMail({
         from: { name: email.from.name, address: email.from.email },
         to: email.to,
         subject: email.subject,
@@ -181,7 +217,7 @@ export const smtpImapProvider: MailProvider = {
       const serverMessageId = (info as { serverMessageId?: string }).serverMessageId
       return serverMessageId ? { serverMessageId } : {}
     } catch (err) {
-      throw err instanceof SendError ? err : classifySmtpError(err)
+      throw err instanceof SendError ? err : classifySmtpError(err, stage.dataStarted)
     }
   },
 

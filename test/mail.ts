@@ -71,8 +71,23 @@ export class FakeMail implements MailProvider {
   }
 }
 
+/** An SMTP server that greets, then drops the connection when the client says EHLO. */
+export async function startDroppingServer() {
+  const { createServer } = await import('node:net')
+  const server = createServer((sock) => {
+    sock.write('220 mx.test ESMTP\r\n')
+    sock.on('data', (d) => {
+      if (/^EHLO/i.test(d.toString())) sock.destroy()
+    })
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  const port = (server.address() as { port: number }).port
+  return { port, close: () => new Promise<void>((r) => server.close(() => r())) }
+}
+
 /**
- * A real SMTP server on a random local port that accepts one username/password. Senders whose
+ * A real SMTP server on a random local port that accepts one username/password. Recipients
+ * starting with `reject` are refused as unknown (5.1.1), `policy` by policy (5.7.1). Senders whose
  * address starts with `quota` are refused at MAIL FROM; bodies containing `BLOCKED` are refused
  * at DATA; bodies containing `HANGUP` make the server drop the connection after reading them.
  */
@@ -96,11 +111,14 @@ export async function startSmtpServer(user = 'sender@example.test', pass = 'secr
       } else cb()
     },
     onRcptTo(address, _session, cb) {
-      if (address.address.startsWith('reject')) {
-        const err = new Error('No such user') as Error & { responseCode: number }
+      const refuse = (text: string) => {
+        const err = new Error(text) as Error & { responseCode: number }
         err.responseCode = 550
         cb(err)
-      } else cb()
+      }
+      if (address.address.startsWith('reject')) refuse('5.1.1 No such user')
+      else if (address.address.startsWith('policy')) refuse('5.7.1 Sender blocked by policy')
+      else cb()
     },
     onData(stream, session, cb) {
       const chunks: Buffer[] = []

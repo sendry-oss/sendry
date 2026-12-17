@@ -3,7 +3,7 @@ import { closeDb, eq, getDb } from '@sendry/db'
 import { mailbox } from '@sendry/db/schema'
 import { closeQueues } from '@sendry/queue'
 import { signUp } from '../../../test/helpers'
-import { FakeMail, startSmtpServer } from '../../../test/mail'
+import { FakeMail, startDroppingServer, startSmtpServer } from '../../../test/mail'
 import { createAuth, type Auth } from './auth'
 import { resolveContext } from './context'
 import { setMailProvider, smtpImapProvider, SendError } from './engine/provider'
@@ -175,6 +175,19 @@ describe('SMTP adapter against a real local server', () => {
       await expect(
         smtpImapProvider.send(server.config, { ...base, text: 'HANGUP' }),
       ).rejects.toMatchObject({ kind: 'unknown' })
+      // A policy refusal at RCPT TO says nothing about the address: not a bounce.
+      await expect(
+        smtpImapProvider.send(server.config, { ...base, to: 'policy@larkspur.test', text: 't' }),
+      ).rejects.toMatchObject({ kind: 'rejected' })
+      // Dropped before DATA: nothing was handed over, so it is safe to retry.
+      const dropping = await startDroppingServer()
+      try {
+        await expect(
+          smtpImapProvider.send({ ...server.config, port: dropping.port }, { ...base, text: 't' }),
+        ).rejects.toMatchObject({ kind: 'transient' })
+      } finally {
+        await dropping.close()
+      }
       // Nothing listening: certainly not sent.
       await expect(
         smtpImapProvider.send({ ...server.config, port: 1 }, { ...base, text: 't' }),

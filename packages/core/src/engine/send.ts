@@ -48,6 +48,8 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 type CampaignRow = typeof campaign.$inferSelect
 type MailboxRow = typeof mailbox.$inferSelect
 
+/** Follow-ups pause when a mailbox's inbox hasn't synced for this long. */
+export const REPLY_SYNC_MAX_AGE_MS = 20 * 60_000
 export const MAX_SEND_ATTEMPTS = 3
 /** A `queued` message with no progress for this long is re-enqueued by the sweeper. */
 export const SWEEP_AFTER_MS = 2 * 60_000
@@ -192,6 +194,11 @@ async function claimNext(box: MailboxRow, openIds: string[], now: Date): Promise
   try {
     return await db.transaction(async (tx) => {
       const nowSql = sql`${now.toISOString()}::timestamptz`
+      // Follow-ups wait while this mailbox's replies are not being read: one could go to
+      // someone who already answered. First emails can't be replied to yet, so they go on.
+      const repliesCurrent =
+        box.lastSyncedAt !== null &&
+        now.getTime() - box.lastSyncedAt.getTime() <= REPLY_SYNC_MAX_AGE_MS
       const picked = await tx.execute<{ id: string; campaign_id: string }>(sql`
         select cl.id, cl.campaign_id from ${campaignLead} cl
         join ${campaign} c on c.id = cl.campaign_id
@@ -202,6 +209,7 @@ async function claimNext(box: MailboxRow, openIds: string[], now: Date): Promise
           and cl.next_send_at <= ${nowSql}
           and (cl.mailbox_id = ${box.id} or cl.mailbox_id is null)
           and l.status = 'active'
+          and (cl.next_step = 0 or ${repliesCurrent ? sql`true` : sql`false`})
         order by case when c.follow_ups_first then (cl.next_step > 0)::int else 0 end desc,
                  cl.next_send_at asc, cl.id
         limit 1

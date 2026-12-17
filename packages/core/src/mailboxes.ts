@@ -94,8 +94,15 @@ function toPublic(row: MailboxRow) {
 }
 export type Mailbox = ReturnType<typeof toPublic>
 
+/**
+ * MAIL_ALLOW_INVALID_CERTIFICATES=true lets mailboxes connect to servers with self-signed
+ * certificates. For self-hosters whose mail server is on a private network, and for tests.
+ */
+const allowInvalidCertificate = () => process.env.MAIL_ALLOW_INVALID_CERTIFICATES === 'true'
+
 export function mailboxServers(row: MailboxRow): { smtp: ServerConfig; imap: ServerConfig } {
   const c = openSecret<Credentials>(row.credentials, secretContext(row.id))
+  const insecure = allowInvalidCertificate()
   return {
     smtp: {
       host: row.smtpHost,
@@ -103,6 +110,7 @@ export function mailboxServers(row: MailboxRow): { smtp: ServerConfig; imap: Ser
       secure: row.smtpSecure,
       user: row.smtpUser,
       password: c.smtpPassword,
+      allowInvalidCertificate: insecure,
     },
     imap: {
       host: row.imapHost,
@@ -110,6 +118,7 @@ export function mailboxServers(row: MailboxRow): { smtp: ServerConfig; imap: Ser
       secure: row.imapSecure,
       user: row.imapUser,
       password: c.imapPassword,
+      allowInvalidCertificate: insecure,
     },
   }
 }

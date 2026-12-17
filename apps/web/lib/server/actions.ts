@@ -9,6 +9,7 @@ import {
   archiveCampaign,
   createCampaign,
   launchCampaign,
+  launchProblems,
   pauseCampaign,
   previewStep,
   saveSequence,
@@ -370,10 +371,14 @@ export async function addListToCampaignAction(id: string, listId: string) {
   })
 }
 
+/** Launches or resumes, or returns what has to be fixed first. */
 export async function launchCampaignAction(id: string) {
   return run(async () => {
     const { ctx } = await requireContext()
-    await launchCampaign(ctx, z.uuid().parse(id))
+    const campaignId = z.uuid().parse(id)
+    const problems = await launchProblems(ctx, campaignId)
+    if (problems.length === 0) await launchCampaign(ctx, campaignId)
+    return { problems }
   })
 }
 
