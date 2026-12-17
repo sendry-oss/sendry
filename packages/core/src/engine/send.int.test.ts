@@ -23,7 +23,7 @@ import { importLeads } from '../leads'
 import { createMailbox, setMailboxStatus } from '../mailboxes'
 import { listUserWorkspaces } from '../workspaces'
 import { checkBounceRate } from './bounce-guard'
-import { mailboxesDueForSync, syncMailbox } from './inbox'
+import { syncMailbox } from './inbox'
 import { setMailProvider, SendError } from './provider'
 import { reconcileSending, schedulerTick, sendMessage, sweepQueued } from './send'
 import { isInWindow, zonedParts } from './time'
@@ -35,7 +35,10 @@ let restore: () => void
 beforeAll(() => {
   auth = createAuth()
 })
+/** Mailboxes this test created; the loop syncs only these, not every mailbox in the DB. */
+let testBoxes: string[] = []
 beforeEach(async () => {
+  testBoxes = []
   fake = new FakeMail()
   restore?.()
   restore = setMailProvider(fake)
@@ -55,6 +58,12 @@ async function ownerCtx(name: string): Promise<Ctx> {
 }
 
 async function addMailbox(ctx: Ctx, email: string, opts: { dailyLimit?: number } = {}) {
+  const box = await createMailboxRow(ctx, email, opts)
+  testBoxes.push(box.id)
+  return box
+}
+
+async function createMailboxRow(ctx: Ctx, email: string, opts: { dailyLimit?: number }) {
   const server = { host: 'mail.test', port: 465, secure: true, user: email, password: 'pw' }
   return createMailbox(ctx, {
     email,
@@ -111,8 +120,7 @@ async function run(from: Date, until: Date, stepMs = 15 * 60_000) {
   let now = from
   while (now < until) {
     // Inboxes sync every pass, as the worker does; follow-ups wait for a current sync.
-    for (const id of await mailboxesDueForSync(now, 0))
-      await syncMailbox(id, now).catch(() => undefined)
+    for (const id of testBoxes) await syncMailbox(id, now).catch(() => undefined)
     // Retries and lost jobs come back through the sweeper, as BullMQ would redeliver them.
     for (const id of await sweepQueued(now)) await sendMessage(id, now)
     const { queued } = await schedulerTick(now)
