@@ -21,18 +21,21 @@ export function CreateWorkspaceForm() {
       }
     >
       <div className="grid gap-2">
-        <Label htmlFor="workspace-name">Workspace name</Label>
+        <Label htmlFor="workspace-name" className="text-[13px]">
+          Workspace name
+        </Label>
         <Input
           id="workspace-name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Acme outbound"
+          className="h-9"
           maxLength={80}
           required
           autoFocus
         />
       </div>
-      <Button type="submit" disabled={pending || !name.trim()}>
+      <Button type="submit" className="h-9" disabled={pending || !name.trim()}>
         {pending ? 'Creating…' : 'Create workspace'}
       </Button>
     </form>
@@ -49,6 +52,7 @@ export function AcceptInvitationButton({
   const [pending, start] = useTransition()
   return (
     <Button
+      className="h-9"
       disabled={pending}
       onClick={() =>
         start(async () => {

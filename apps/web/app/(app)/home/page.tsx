@@ -93,7 +93,7 @@ async function HomeContent() {
                       {step.title}
                     </p>
                     {!step.done && (
-                      <p className="text-muted-foreground truncate text-[13px]">{step.detail}</p>
+                      <p className="text-muted-foreground text-[13px] sm:truncate">{step.detail}</p>
                     )}
                   </div>
                   {step.done ? (

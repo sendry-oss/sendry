@@ -97,7 +97,7 @@ export function CommandMenu({
       description="Search for a page or action"
     >
       <Command>
-        <CommandInput placeholder="Type a command or search…" />
+        <CommandInput placeholder="Search or jump to…" />
         <CommandList>
           <CommandEmpty>No results.</CommandEmpty>
           <CommandGroup heading="Go to">
