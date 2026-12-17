@@ -14,7 +14,10 @@ export function getAuth(): Auth {
 }
 
 export async function getSession() {
-  return getAuth().api.getSession({ headers: await headers() })
+  // Read request headers first: during prerendering this suspends before anything touches
+  // runtime config, so `next build` works without secrets (as in the Docker image build).
+  const requestHeaders = await headers()
+  return getAuth().api.getSession({ headers: requestHeaders })
 }
 
 /** The signed-in user, or a redirect to sign-in. */
