@@ -153,6 +153,32 @@ describe('SMTP adapter against a real local server', () => {
         .catch((e: unknown) => e)
       expect(err).toBeInstanceOf(SendError)
       expect(err).toMatchObject({ kind: 'permanent' })
+
+      const base = {
+        from: { name: '', email: 'sender@example.test' },
+        to: 'dana@larkspur.test',
+        subject: 's',
+        messageId: '<x@sendry.test>',
+      }
+      // Quota at MAIL FROM and a content block at DATA are mailbox problems, not bounces.
+      await expect(
+        smtpImapProvider.send(server.config, {
+          ...base,
+          from: { name: '', email: 'quota@example.test' },
+          text: 't',
+        }),
+      ).rejects.toMatchObject({ kind: 'rejected' })
+      await expect(
+        smtpImapProvider.send(server.config, { ...base, text: 'BLOCKED' }),
+      ).rejects.toMatchObject({ kind: 'rejected' })
+      // The server read the message and hung up: it may have been delivered.
+      await expect(
+        smtpImapProvider.send(server.config, { ...base, text: 'HANGUP' }),
+      ).rejects.toMatchObject({ kind: 'unknown' })
+      // Nothing listening: certainly not sent.
+      await expect(
+        smtpImapProvider.send({ ...server.config, port: 1 }, { ...base, text: 't' }),
+      ).rejects.toMatchObject({ kind: 'transient' })
     } finally {
       await server.close()
     }

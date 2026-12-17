@@ -34,11 +34,22 @@ export type InboxFetch = {
   messages: { uid: number; source: Buffer }[]
 }
 
-/** SMTP outcome classes the engine acts on. */
+/**
+ * SMTP failure classes the engine acts on.
+ * - `permanent`: the recipient was refused (5xx at RCPT TO). A hard bounce.
+ * - `rejected`: the server refused the mailbox or the message (5xx at MAIL FROM or DATA, such as
+ *   a sending quota or a content block). The lead is fine; the mailbox needs attention.
+ * - `auth`: sign-in failed.
+ * - `transient`: refused for now (4xx) or failed before the message was handed over.
+ * - `unknown`: the connection broke with no reply after the message may have been handed over.
+ *   It may have been delivered, so it must never be retried blindly.
+ */
+export type SendErrorKind = 'transient' | 'permanent' | 'rejected' | 'auth' | 'unknown'
+
 export class SendError extends Error {
   constructor(
     message: string,
-    readonly kind: 'transient' | 'permanent' | 'auth',
+    readonly kind: SendErrorKind,
     readonly code?: number,
   ) {
     super(message)
@@ -46,10 +57,15 @@ export class SendError extends Error {
   }
 }
 
+export type SendResult = {
+  /** Message-ID the server assigned, when it replaced ours (Microsoft 365, Amazon SES). */
+  serverMessageId?: string
+}
+
 export interface MailProvider {
   verifySmtp(config: ServerConfig): Promise<void>
   verifyImap(config: ServerConfig): Promise<void>
-  send(config: ServerConfig, email: OutgoingEmail): Promise<void>
+  send(config: ServerConfig, email: OutgoingEmail): Promise<SendResult>
   fetchInbox(config: ServerConfig, cursor: InboxCursor, maxMessages?: number): Promise<InboxFetch>
   /** Whether a message with this Message-ID is in the Sent folder (reconciler). */
   findSent(config: ServerConfig, messageId: string): Promise<boolean>
@@ -71,14 +87,40 @@ function transport(c: ServerConfig) {
   })
 }
 
-function classify(err: unknown): SendError {
-  const e = err as { responseCode?: number; code?: string; message?: string }
+/** Errors that happen before the message could have been handed to the server. */
+const PRE_SEND_CODES = new Set(['EDNS', 'ETLS', 'EENVELOPE', 'EMESSAGE', 'EREQUIRETLS'])
+const PRE_SEND_ERRNOS = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+])
+
+export function classifySmtpError(err: unknown): SendError {
+  const e = err as {
+    responseCode?: number
+    code?: string
+    command?: string
+    errno?: string | number
+    message?: string
+  }
   const code = e.responseCode
   const message = e.message ?? String(err)
-  if (e.code === 'EAUTH' || code === 535 || code === 534)
+  if (e.code === 'EAUTH' || code === 535 || code === 534 || code === 530)
     return new SendError(message, 'auth', code)
-  if (code && code >= 500 && code < 600) return new SendError(message, 'permanent', code)
-  return new SendError(message, 'transient', code)
+  if (code && code >= 400 && code < 500) return new SendError(message, 'transient', code)
+  if (code && code >= 500) {
+    if (e.command === 'RCPT TO') return new SendError(message, 'permanent', code)
+    return new SendError(message, 'rejected', code)
+  }
+  // No reply from the server.
+  if (e.command === 'API' || (e.code && PRE_SEND_CODES.has(e.code)))
+    return new SendError(message, 'transient')
+  const errno = String(e.errno ?? '')
+  if (PRE_SEND_ERRNOS.has(errno) || [...PRE_SEND_ERRNOS].some((x) => message.includes(x)))
+    return new SendError(message, 'transient')
+  return new SendError(message, 'unknown')
 }
 
 function imapClient(c: ServerConfig) {
@@ -111,7 +153,7 @@ export const smtpImapProvider: MailProvider = {
     try {
       await transport(c).verify()
     } catch (err) {
-      throw classify(err)
+      throw classifySmtpError(err)
     }
   },
 
@@ -136,8 +178,10 @@ export const smtpImapProvider: MailProvider = {
       if (info.rejected.length > 0) {
         throw new SendError(`Recipient rejected: ${info.response}`, 'permanent', 550)
       }
+      const serverMessageId = (info as { serverMessageId?: string }).serverMessageId
+      return serverMessageId ? { serverMessageId } : {}
     } catch (err) {
-      throw err instanceof SendError ? err : classify(err)
+      throw err instanceof SendError ? err : classifySmtpError(err)
     }
   },
 

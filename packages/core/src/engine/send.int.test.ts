@@ -287,4 +287,71 @@ describe('send engine', () => {
     const [cl] = await getDb().select().from(campaignLead).where(eq(campaignLead.campaignId, c.id))
     expect(cl).toMatchObject({ state: 'waiting', nextStep: 0 })
   })
+
+  it('pauses the mailbox, not the lead, when the server refuses the mailbox or the message', async () => {
+    const ctx = await ownerCtx('Engine Seven')
+    const { boxes, campaign: c } = await setup(ctx, { leads: 1, mailboxes: ['f@outbound.test'] })
+    await launchCampaign(ctx, c.id, MONDAY_9)
+    fake.failures.set(
+      'lead0@company0.test',
+      new SendError('550 Daily quota exceeded', 'rejected', 550),
+    )
+    const { queued } = await schedulerTick(MONDAY_9)
+    expect(await sendMessage(queued[0]!, MONDAY_9)).toBe('mailbox_error')
+    const [box] = await getDb().select().from(mailbox).where(eq(mailbox.id, boxes[0]!.id))
+    expect(box!.status).toBe('error')
+    const [l] = await getDb()
+      .select()
+      .from(lead)
+      .where(and(eq(lead.email, 'lead0@company0.test'), eq(lead.workspaceId, ctx.workspaceId)))
+    expect(l!.status).toBe('active')
+  })
+
+  it('never retries a send whose outcome is unknown', async () => {
+    const ctx = await ownerCtx('Engine Eight')
+    const { campaign: c } = await setup(ctx, { leads: 1, mailboxes: ['g@outbound.test'] })
+    await launchCampaign(ctx, c.id, MONDAY_9)
+    fake.failures.set('lead0@company0.test', new SendError('Connection closed', 'unknown'))
+    const { queued } = await schedulerTick(MONDAY_9)
+    expect(await sendMessage(queued[0]!, MONDAY_9)).toBe('unknown')
+    // Nothing picks it up again: not the tick, the sweeper or a redelivered job.
+    const later = new Date(MONDAY_9.getTime() + 30 * 60_000)
+    expect((await schedulerTick(later)).queued).toEqual([])
+    expect(await sweepQueued(later)).toEqual([])
+    expect(await sendMessage(queued[0]!, later)).toBe('skipped')
+    // Not in Sent: the reconciler waits, then assumes it went out rather than resending.
+    expect((await reconcileSending(later)).waiting).toBe(1)
+    const muchLater = new Date(MONDAY_9.getTime() + 2 * 3600_000)
+    expect((await reconcileSending(muchLater)).assumed).toBe(1)
+    const [row] = await getDb().select().from(message).where(eq(message.id, queued[0]!))
+    expect(row!.status).toBe('sent')
+    expect(fake.sent).toHaveLength(0)
+  })
+
+  it('puts the message back in the queue when it fails before reaching the server', async () => {
+    const ctx = await ownerCtx('Engine Nine')
+    const { boxes, campaign: c } = await setup(ctx, { leads: 1, mailboxes: ['h@outbound.test'] })
+    await launchCampaign(ctx, c.id, MONDAY_9)
+    const { queued } = await schedulerTick(MONDAY_9)
+    const [good] = await getDb().select().from(mailbox).where(eq(mailbox.id, boxes[0]!.id))
+    await getDb().update(mailbox).set({ credentials: 'corrupt' }).where(eq(mailbox.id, good!.id))
+    await expect(sendMessage(queued[0]!, MONDAY_9)).rejects.toThrow()
+    const [row] = await getDb().select().from(message).where(eq(message.id, queued[0]!))
+    expect(row!.status).toBe('queued')
+    await getDb()
+      .update(mailbox)
+      .set({ credentials: good!.credentials })
+      .where(eq(mailbox.id, good!.id))
+    expect(await sendMessage(queued[0]!, MONDAY_9)).toBe('sent')
+  })
+
+  it('threads follow-ups on the Message-ID the server assigned', async () => {
+    const ctx = await ownerCtx('Engine Ten')
+    const { campaign: c } = await setup(ctx, { leads: 1, mailboxes: ['i@outbound.test'] })
+    fake.rewriteMessageIds = true
+    await launchCampaign(ctx, c.id, MONDAY_9)
+    await run(MONDAY_9, new Date(MONDAY_9.getTime() + days(4)))
+    expect(fake.sent).toHaveLength(2)
+    expect(fake.sent[1]!.inReplyTo).toBe(`<srv.${fake.sent[0]!.messageId.slice(1, -1)}>`)
+  })
 })

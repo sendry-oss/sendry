@@ -1,5 +1,17 @@
 import { z } from 'zod'
-import { and, asc, count, desc, eq, getDb, getTableColumns, inArray, isNull, sql } from '@sendry/db'
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  getDb,
+  getTableColumns,
+  inArray,
+  isNull,
+  notInArray,
+  sql,
+} from '@sendry/db'
 import {
   campaign,
   campaignLead,
@@ -295,6 +307,19 @@ export async function setCampaignMailboxes(ctx: Ctx, campaignId: string, mailbox
         .insert(campaignMailbox)
         .values(owned.map((m) => ({ campaignId, mailboxId: m.id, workspaceId: ctx.workspaceId })))
     }
+    // Leads stuck to a removed mailbox would never be picked again: let another one take them.
+    // Their next follow-up comes from the new mailbox.
+    const kept = owned.map((m) => m.id)
+    await tx
+      .update(campaignLead)
+      .set({ mailboxId: null })
+      .where(
+        and(
+          eq(campaignLead.campaignId, campaignId),
+          inArray(campaignLead.state, ['pending', 'waiting']),
+          kept.length ? notInArray(campaignLead.mailboxId, kept) : sql`true`,
+        ),
+      )
   })
 }
 

@@ -79,6 +79,8 @@ export const message = pgTable(
     threadId: uuid().references(() => thread.id, { onDelete: 'set null' }),
     idempotencyKey: text(),
     messageIdHeader: text().notNull(),
+    /** Message-ID the sending server assigned when it replaced ours (Microsoft 365, SES). */
+    serverMessageId: text(),
     inReplyTo: text(),
     references: text(),
     fromEmail: text().notNull(),
@@ -95,6 +97,7 @@ export const message = pgTable(
   (t) => [
     uniqueIndex('messages_idempotency_uq').on(t.idempotencyKey),
     index('messages_message_id_idx').on(t.messageIdHeader),
+    index('messages_server_message_id_idx').on(t.serverMessageId),
     index('messages_mailbox_sent_idx').on(t.mailboxId, t.sentAt),
     index('messages_status_updated_idx').on(t.status, t.updatedAt),
     index('messages_campaign_idx').on(t.campaignId, t.status),

@@ -38,7 +38,7 @@ import { renderStep } from '../campaigns'
 import { blockedSet } from '../leads'
 import { mailboxServers, markMailboxError, sentTodayByMailbox } from '../mailboxes'
 import { systemContext } from '../context'
-import { mailProvider, SendError } from './provider'
+import { mailProvider, SendError, type SendResult } from './provider'
 import { isInWindow, randomGapMs, startOfZonedDay } from './time'
 import { unsubscribeUrl } from './tokens'
 
@@ -225,7 +225,10 @@ async function claimNext(box: MailboxRow, openIds: string[], now: Date): Promise
       let references: string | null = null
       if (step.position > 0 && step.threadMode === 'same') {
         const [prev] = await tx
-          .select({ id: message.messageIdHeader, refs: message.references })
+          .select({
+            id: sql<string>`coalesce(${message.serverMessageId}, ${message.messageIdHeader})`,
+            refs: message.references,
+          })
           .from(message)
           .where(and(eq(message.campaignLeadId, cl!.id), eq(message.status, 'sent')))
           .orderBy(desc(message.sentAt))
@@ -307,7 +310,8 @@ export type SendOutcome =
   | 'retry' // transient failure, try again
   | 'failed' // gave up for now, the lead is rescheduled
   | 'bounced' // permanent recipient failure
-  | 'mailbox_error' // authentication or connection problem, mailbox paused
+  | 'mailbox_error' // authentication failed or the server refused the mailbox: paused
+  | 'unknown' // the connection broke after the message may have been handed over
 
 export async function sendMessage(messageId: string, now = new Date()): Promise<SendOutcome> {
   const db = getDb()
@@ -320,7 +324,29 @@ export async function sendMessage(messageId: string, now = new Date()): Promise<
   if (!claimed) return 'skipped'
   const msg = claimed
 
-  // 2. Re-check everything that may have changed since the tick.
+  // 2. Re-check everything that may have changed since the tick. Nothing has been sent yet, so
+  // any error here puts the message back in the queue.
+  try {
+    return await checkAndSend(msg, now)
+  } catch (err) {
+    if (err instanceof Unsendable) throw err.cause
+    await db
+      .update(message)
+      .set({ status: 'queued', error: String(err).slice(0, 1000), updatedAt: now })
+      .where(and(eq(message.id, msg.id), eq(message.status, 'sending')))
+    throw err
+  }
+}
+
+/** Wraps errors raised after the provider was called, which must not requeue the message. */
+class Unsendable extends Error {
+  constructor(readonly cause: unknown) {
+    super('send stage error')
+  }
+}
+
+async function checkAndSend(msg: typeof message.$inferSelect, now: Date): Promise<SendOutcome> {
+  const db = getDb()
   const check = await db.transaction(async (tx) => {
     const [cl] = msg.campaignLeadId
       ? await tx.select().from(campaignLead).where(eq(campaignLead.id, msg.campaignLeadId))
@@ -388,8 +414,10 @@ export async function sendMessage(messageId: string, now = new Date()): Promise<
   const text = c.unsubscribeFooter
     ? `${msg.bodyText}\n\n--\nIf this isn't relevant, unsubscribe here: ${unsub}`
     : msg.bodyText
+  const smtp = mailboxServers(box).smtp
+  let result: SendResult
   try {
-    await mailProvider().send(mailboxServers(box).smtp, {
+    result = await mailProvider().send(smtp, {
       from: { name: box.fromName, email: box.email },
       to: msg.toEmail,
       subject: msg.subject,
@@ -403,10 +431,18 @@ export async function sendMessage(messageId: string, now = new Date()): Promise<
       },
     })
   } catch (err) {
-    return handleSendError(msg, check.cl.id, box, err, now)
+    try {
+      return await handleSendError(msg, check.cl.id, box, err, now)
+    } catch (inner) {
+      throw new Unsendable(inner)
+    }
   }
-
-  await markSent(msg.id, now)
+  try {
+    await markSent(msg.id, now, result.serverMessageId)
+  } catch (err) {
+    // Sent but not recorded: leave it in `sending` for the reconciler.
+    throw new Unsendable(err)
+  }
   return 'sent'
 }
 
@@ -422,11 +458,17 @@ async function deferMessage(messageId: string, campaignLeadId: string, now: Date
 }
 
 /** Records a sent message and advances the lead to its next step. Also used by the reconciler. */
-export async function markSent(messageId: string, now: Date) {
+export async function markSent(messageId: string, now: Date, serverMessageId?: string) {
   await getDb().transaction(async (tx) => {
     const [msg] = await tx
       .update(message)
-      .set({ status: 'sent', sentAt: now, error: null, updatedAt: now })
+      .set({
+        status: 'sent',
+        sentAt: now,
+        error: null,
+        updatedAt: now,
+        ...(serverMessageId ? { serverMessageId } : {}),
+      })
       .where(and(eq(message.id, messageId), eq(message.status, 'sending')))
       .returning()
     if (!msg) return
@@ -483,10 +525,20 @@ async function handleSendError(
   const e = err instanceof SendError ? err : new SendError(String(err), 'transient')
   const db = getDb()
 
-  if (e.kind === 'auth') {
-    await markMailboxError(box.id, `Sending failed: ${e.message}`)
+  if (e.kind === 'auth' || e.kind === 'rejected') {
+    const what = e.kind === 'auth' ? 'Sign-in failed' : 'The server refused to send'
+    await markMailboxError(box.id, `${what}: ${e.message}`)
     await deferMessage(msg.id, campaignLeadId, now)
     return 'mailbox_error'
+  }
+
+  if (e.kind === 'unknown') {
+    // It may have been delivered. Leave it in `sending`; the reconciler decides.
+    await db
+      .update(message)
+      .set({ error: `Outcome unknown: ${e.message}`.slice(0, 1000), updatedAt: now })
+      .where(eq(message.id, msg.id))
+    return 'unknown'
   }
 
   if (e.kind === 'permanent') {
@@ -591,7 +643,8 @@ export async function reconcileSending(now = new Date()) {
     let found = false
     if (box) {
       try {
-        found = await mailProvider().findSent(mailboxServers(box).imap, msg.messageIdHeader)
+        const imap = mailboxServers(box).imap
+        found = await mailProvider().findSent(imap, msg.messageIdHeader)
       } catch {
         result.waiting++
         continue
@@ -606,7 +659,7 @@ export async function reconcileSending(now = new Date()) {
       await markSent(msg.id, now)
       await getDb()
         .update(message)
-        .set({ error: 'Worker stopped mid-send; not found in Sent, assumed sent' })
+        .set({ error: 'Worker stopped mid-send; not found in Sent, assumed sent', updatedAt: now })
         .where(eq(message.id, msg.id))
       result.assumed++
     } else {

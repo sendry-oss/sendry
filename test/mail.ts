@@ -41,10 +41,14 @@ export class FakeMail implements MailProvider {
     }
     this.sent.push({ ...email, account: c.user })
     const box = this.sentFolder.get(c.user) ?? new Set()
-    box.add(email.messageId)
+    const serverId = this.rewriteMessageIds ? `<srv.${email.messageId.slice(1, -1)}>` : undefined
+    box.add(serverId ?? email.messageId)
     this.sentFolder.set(c.user, box)
     await this.afterAccept?.(email)
+    return serverId ? { serverMessageId: serverId } : {}
   }
+  /** Behave like Microsoft 365: replace the Message-ID on submission. */
+  rewriteMessageIds = false
   async fetchInbox(c: ServerConfig, cursor: InboxCursor) {
     const all = this.inboxes.get(c.user) ?? []
     const last = cursor.uidValidity === this.uidValidity ? (cursor.lastUid ?? 0) : 0
@@ -67,7 +71,11 @@ export class FakeMail implements MailProvider {
   }
 }
 
-/** A real SMTP server on a random local port that accepts one username/password. */
+/**
+ * A real SMTP server on a random local port that accepts one username/password. Senders whose
+ * address starts with `quota` are refused at MAIL FROM; bodies containing `BLOCKED` are refused
+ * at DATA; bodies containing `HANGUP` make the server drop the connection after reading them.
+ */
 export async function startSmtpServer(user = 'sender@example.test', pass = 'secret') {
   const received: { from: string; to: string[]; raw: string }[] = []
   const server = new SMTPServer({
@@ -80,6 +88,13 @@ export async function startSmtpServer(user = 'sender@example.test', pass = 'secr
       if (auth.username === user && auth.password === pass) cb(null, { user })
       else cb(new Error('Invalid username or password'))
     },
+    onMailFrom(address, _session, cb) {
+      if (address.address.startsWith('quota')) {
+        const err = new Error('Daily sending quota exceeded') as Error & { responseCode: number }
+        err.responseCode = 550
+        cb(err)
+      } else cb()
+    },
     onRcptTo(address, _session, cb) {
       if (address.address.startsWith('reject')) {
         const err = new Error('No such user') as Error & { responseCode: number }
@@ -91,6 +106,20 @@ export async function startSmtpServer(user = 'sender@example.test', pass = 'secr
       const chunks: Buffer[] = []
       stream.on('data', (c: Buffer) => chunks.push(c))
       stream.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8')
+        if (raw.includes('HANGUP')) {
+          // Drop every connection without answering, after the body was read.
+          const conns = (
+            server as unknown as { connections: Set<{ _socket: { destroy(): void } }> }
+          ).connections
+          for (const c of conns) c._socket.destroy()
+          return
+        }
+        if (raw.includes('BLOCKED')) {
+          const err = new Error('Message rejected as spam') as Error & { responseCode: number }
+          err.responseCode = 554
+          return cb(err)
+        }
         received.push({
           from: session.envelope.mailFrom ? session.envelope.mailFrom.address : '',
           to: session.envelope.rcptTo.map((r) => r.address),
