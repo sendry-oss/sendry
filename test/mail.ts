@@ -20,8 +20,11 @@ export class FakeMail implements MailProvider {
   /** Next send for these recipients throws this. */
   failures = new Map<string, SendError>()
   badPasswords = new Set<string>()
-  /** Called after the provider accepts a message, before send() returns (crash injection). */
-  afterAccept?: (email: OutgoingEmail) => void
+  /**
+   * Called after the provider accepts a message, before send() returns. Return a promise that
+   * never settles to simulate the worker process dying mid-send.
+   */
+  afterAccept?: (email: OutgoingEmail) => void | Promise<void>
 
   async verifySmtp(c: ServerConfig) {
     if (this.badPasswords.has(c.password)) throw new Error('535 Authentication failed')
@@ -40,7 +43,7 @@ export class FakeMail implements MailProvider {
     const box = this.sentFolder.get(c.user) ?? new Set()
     box.add(email.messageId)
     this.sentFolder.set(c.user, box)
-    this.afterAccept?.(email)
+    await this.afterAccept?.(email)
   }
   async fetchInbox(c: ServerConfig, cursor: InboxCursor) {
     const all = this.inboxes.get(c.user) ?? []

@@ -6,7 +6,15 @@ import { Redis } from 'ioredis'
  * Separate queues keep slow work (AI, imports) from delaying sends.
  */
 export type QueuePayloads = {
-  system: { kind: 'heartbeat' } | { kind: 'noop'; note?: string }
+  system:
+    | { kind: 'heartbeat' }
+    | { kind: 'noop'; note?: string }
+    | { kind: 'tick' }
+    | { kind: 'sweep' }
+    | { kind: 'reconcile' }
+    | { kind: 'inbox-sync' }
+  /** One campaign email. The job id is the message id, so a message is enqueued at most once. */
+  send: { kind: 'send'; messageId: string }
   email: {
     kind: 'system-email'
     to: string
@@ -17,7 +25,7 @@ export type QueuePayloads = {
 }
 
 export type QueueName = keyof QueuePayloads
-export const QUEUE_NAMES = ['system', 'email'] as const satisfies readonly QueueName[]
+export const QUEUE_NAMES = ['system', 'email', 'send'] as const satisfies readonly QueueName[]
 
 export const DEFAULT_JOB_OPTIONS: JobsOptions = {
   attempts: 5,
@@ -67,6 +75,21 @@ export async function enqueue<N extends QueueName>(
     (jobName ?? (data as { kind: string }).kind) as never,
     data as never,
     rest,
+  )
+}
+
+/**
+ * Enqueues campaign sends. Completed and failed send jobs are removed at once so the sweeper
+ * can enqueue the same message id again; the database claim makes duplicates harmless.
+ */
+export async function enqueueSends(messageIds: string[]) {
+  if (messageIds.length === 0) return
+  await getQueue('send').addBulk(
+    messageIds.map((messageId) => ({
+      name: 'send',
+      data: { kind: 'send' as const, messageId },
+      opts: { jobId: messageId, attempts: 1, removeOnComplete: true, removeOnFail: true },
+    })),
   )
 }
 
