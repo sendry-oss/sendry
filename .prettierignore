@@ -1,0 +1,8 @@
+pnpm-lock.yaml
+**/.next
+**/dist
+**/drizzle/meta
+LICENSE
+node_modules
+apps/web/next-env.d.ts
+.claude

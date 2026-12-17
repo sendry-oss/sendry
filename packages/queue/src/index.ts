@@ -1,0 +1,80 @@
+import { Queue, type ConnectionOptions, type JobsOptions } from 'bullmq'
+import { Redis } from 'ioredis'
+
+/**
+ * Every queue and its job payload, shared by producers (web, core) and consumers (worker).
+ * Separate queues keep slow work (AI, imports) from delaying sends.
+ */
+export type QueuePayloads = {
+  system: { kind: 'heartbeat' } | { kind: 'noop'; note?: string }
+  email: {
+    kind: 'system-email'
+    to: string
+    subject: string
+    text: string
+    html?: string
+  }
+}
+
+export type QueueName = keyof QueuePayloads
+export const QUEUE_NAMES = ['system', 'email'] as const satisfies readonly QueueName[]
+
+export const DEFAULT_JOB_OPTIONS: JobsOptions = {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 5_000 },
+  removeOnComplete: { age: 24 * 3600, count: 1_000 },
+  removeOnFail: { age: 7 * 24 * 3600 },
+}
+
+const g = globalThis as unknown as {
+  __sendryRedis?: Redis
+  __sendryQueues?: Map<string, Queue>
+}
+
+/** Shared connection for producers. Workers create their own (blocking) connections. */
+export function getRedis(url = process.env.REDIS_URL ?? 'redis://localhost:6379'): Redis {
+  g.__sendryRedis ??= new Redis(url, { maxRetriesPerRequest: null })
+  return g.__sendryRedis
+}
+
+export function createWorkerConnection(
+  url = process.env.REDIS_URL ?? 'redis://localhost:6379',
+): ConnectionOptions {
+  return new Redis(url, { maxRetriesPerRequest: null })
+}
+
+export function getQueue<N extends QueueName>(name: N): Queue<QueuePayloads[N]> {
+  g.__sendryQueues ??= new Map()
+  let q = g.__sendryQueues.get(name)
+  if (!q) {
+    q = new Queue(name, {
+      connection: getRedis(),
+      prefix: 'sendry',
+      defaultJobOptions: DEFAULT_JOB_OPTIONS,
+    })
+    g.__sendryQueues.set(name, q)
+  }
+  return q as Queue<QueuePayloads[N]>
+}
+
+export async function enqueue<N extends QueueName>(
+  name: N,
+  data: QueuePayloads[N],
+  opts?: JobsOptions & { jobName?: string },
+) {
+  const { jobName, ...rest } = opts ?? {}
+  return getQueue(name).add(
+    (jobName ?? (data as { kind: string }).kind) as never,
+    data as never,
+    rest,
+  )
+}
+
+export async function closeQueues() {
+  await Promise.all([...(g.__sendryQueues?.values() ?? [])].map((q) => q.close()))
+  g.__sendryQueues?.clear()
+  await g.__sendryRedis?.quit()
+  g.__sendryRedis = undefined
+}
+
+export const QUEUE_PREFIX = 'sendry'

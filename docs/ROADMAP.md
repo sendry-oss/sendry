@@ -21,6 +21,10 @@ Goal: a signed-in user in a workspace, on infrastructure every later phase reuse
 
 **Exit criteria:** a new user signs up, creates a second workspace, invites a member, switches workspaces; tenant isolation tests prove a member of workspace A cannot read workspace B through any service; CI is green; `docker compose up` boots the stack (verified in CI).
 
+**Status (2026-12-17): built.** Verified locally: sign-up, second workspace, invite and accept, switching, role-gated settings (browser); tenant isolation and invite-only sign-up (integration tests); production web build and worker bundle; smoke test script. Pending: first green CI run, including the Docker image build and `docker compose up` smoke test, which cannot run on the current dev machine. Deviations from the plan: roles are owner/admin/member (viewer deferred); Husky and Playwright are deferred to Phase 1, where the first e2e flow lands; the queue dashboard lives in the worker at `:3001/admin/queues`.
+
+**Known gaps to close before public launch (tracked for Phase 1):** email addresses are not verified yet. Until they are, (1) `ADMIN_EMAILS` trusts whoever registered a listed address first, and queued system emails visible on the dashboard include password-reset links; (2) the invite-only sign-up gate accepts any pending invitation for the email, including expired ones. Invitations themselves are only accepted through the invite link id (listing invitations by email is disabled).
+
 ## Phase 1: Core send loop (MVP)
 
 Goal: a real multi-step campaign sends from real mailboxes and stops correctly.
@@ -35,6 +39,7 @@ Goal: a real multi-step campaign sends from real mailboxes and stops correctly.
 - **Campaign overview:** per-campaign counts (sent, replied, bounced, unsubscribed) and the per-lead status table.
 
 **Exit criteria (integration tests against local SMTP/IMAP):**
+
 - a 3-step campaign to 50 leads sends exactly one email per lead per step, within windows and daily caps, with correct threading;
 - a reply to step 1 stops steps 2 and 3 for that lead;
 - a hard bounce marks the lead bounced and stops it;

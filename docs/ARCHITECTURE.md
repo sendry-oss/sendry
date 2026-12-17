@@ -14,20 +14,20 @@ This document records the decisions the codebase is built on. Competitor finding
 
 ## Stack
 
-| Concern | Choice | Why |
-| --- | --- | --- |
-| Web app | Next.js 16 (App Router, `cacheComponents`), React 19, TypeScript | Requested. Server actions for UI mutations. |
-| UI | Tailwind CSS 4, shadcn/ui, TanStack Table, cmdk | Linear/Vercel feel: dense tables, command palette, keyboard first. |
-| Database | PostgreSQL 16+ with Drizzle ORM and drizzle-kit migrations | Requested. Postgres is also the scheduling source of truth. |
-| Jobs | Redis 7 + BullMQ in a separate worker process | Requested. Retries, rate limits, repeatable jobs, Bull Board for visibility. |
-| Auth | Better Auth (Drizzle adapter, organization and API key plugins) | Self-hosted, no external service, supports email/password, OAuth login, 2FA. |
-| Mail | Nodemailer (SMTP), ImapFlow (IMAP), mailparser, Gmail API, Microsoft Graph | Battle-tested Node libraries. |
-| AI | Vercel AI SDK (`ai`) provider adapters | One interface for Anthropic, OpenAI, Google, OpenRouter, Ollama and any OpenAI-compatible endpoint. |
-| MCP | `@modelcontextprotocol/sdk`, Streamable HTTP | Works with Claude, Codex, Cursor and others. |
-| Validation | Zod | Shared by forms, API, MCP tool schemas and OpenAPI generation. |
-| Tests | Vitest (unit + integration), Playwright (e2e) | |
-| Package manager | pnpm workspaces | The scaffold's `package-lock.json` is removed in Phase 0. |
-| License | AGPL-3.0 (proposed, see open decisions) | Keeps hosted forks open, standard for open-core SaaS. |
+| Concern         | Choice                                                                     | Why                                                                                                 |
+| --------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Web app         | Next.js 16 (App Router, `cacheComponents`), React 19, TypeScript           | Requested. Server actions for UI mutations.                                                         |
+| UI              | Tailwind CSS 4, shadcn/ui, TanStack Table, cmdk                            | Linear/Vercel feel: dense tables, command palette, keyboard first.                                  |
+| Database        | PostgreSQL 16+ with Drizzle ORM and drizzle-kit migrations                 | Requested. Postgres is also the scheduling source of truth.                                         |
+| Jobs            | Redis 7 + BullMQ in a separate worker process                              | Requested. Retries, rate limits, repeatable jobs, Bull Board for visibility.                        |
+| Auth            | Better Auth (Drizzle adapter, organization and API key plugins)            | Self-hosted, no external service, supports email/password, OAuth login, 2FA.                        |
+| Mail            | Nodemailer (SMTP), ImapFlow (IMAP), mailparser, Gmail API, Microsoft Graph | Battle-tested Node libraries.                                                                       |
+| AI              | Vercel AI SDK (`ai`) provider adapters                                     | One interface for Anthropic, OpenAI, Google, OpenRouter, Ollama and any OpenAI-compatible endpoint. |
+| MCP             | `@modelcontextprotocol/sdk`, Streamable HTTP                               | Works with Claude, Codex, Cursor and others.                                                        |
+| Validation      | Zod                                                                        | Shared by forms, API, MCP tool schemas and OpenAPI generation.                                      |
+| Tests           | Vitest (unit + integration), Playwright (e2e)                              |                                                                                                     |
+| Package manager | pnpm workspaces                                                            | The scaffold's `package-lock.json` is removed in Phase 0.                                           |
+| License         | AGPL-3.0 (proposed, see open decisions)                                    | Keeps hosted forks open, standard for open-core SaaS.                                               |
 
 ## Repository layout
 
@@ -88,17 +88,20 @@ Names are indicative; the Drizzle schema is authoritative once written.
 **Identity:** `users`, `sessions`, `auth_accounts`, `workspaces`, `workspace_members`, `invitations`, `api_keys`, `audit_log`.
 
 **Mailboxes**
+
 - `mailboxes`: provider (`smtp_imap`, `gmail`, `outlook`), from name/address, encrypted credentials, daily send limit, min/max gap seconds, status (`active`, `paused`, `error`, `disconnected`), health score, timezone, `next_send_allowed_at`, warmup settings, IMAP sync cursor (UIDVALIDITY + last UID, or Gmail historyId / Graph delta token).
 - `mailbox_daily_stats`: sent, bounced, replied, warmup sent/received, per mailbox per day. Drives caps and health.
 - `domains`: sending domains with last SPF/DKIM/DMARC/MX check results; custom tracking domains with CNAME verification status.
 
 **Leads**
+
 - `leads`: email (unique per workspace, lowercased), verification result (`valid`, `risky`, `invalid`, `unknown`; syntax + MX built in, Reacher optional), first/last name, company, title, website, LinkedIn, phone, timezone, `custom_fields` jsonb, `enrichment` jsonb, global status (`active`, `bounced`, `unsubscribed`, `do_not_contact`).
 - `lead_lists`, `lead_list_members`, `tags`, `lead_tags`. Segments are saved filters (jsonb filter AST), evaluated in SQL.
 - `blocklist`: email or domain entries, per workspace plus an instance-wide list.
 - `imports`: CSV import jobs with column mapping, counts and per-row errors.
 
 **Campaigns**
+
 - `campaigns`: status (`draft`, `scheduled`, `active`, `paused`, `completed`, `archived`), timezone, sending days and window, daily limit with optional slow ramp, daily new-lead limit, follow-ups-first vs new-leads-first, per-company daily cap, stop on reply / company reply / auto-reply, provider matching (Gmail to Gmail), tracking options, text-only (all steps or first step), unsubscribe footer settings.
 - `campaign_mailboxes`: which mailboxes the campaign rotates across, with optional weights.
 - `sequence_steps`: order, wait (days/hours) after the previous step, type (`email`, later `manual_task`), thread mode (`same thread` vs `new thread`).
@@ -106,6 +109,7 @@ Names are indicative; the Drizzle schema is authoritative once written.
 - `campaign_leads`: the per-lead state machine (`pending`, `scheduled`, `in_progress`, `waiting`, `completed`, `replied`, `bounced`, `unsubscribed`, `paused`, `failed`), current step, `next_send_at`, sticky assigned mailbox, assigned variant per step.
 
 **Messages and inbox**
+
 - `messages`: every email sent or received. Outbound rows carry `idempotency_key` (unique: `campaign_lead_id + step_id`), RFC `Message-ID`, `In-Reply-To`, `References`, variant, status (`queued`, `sending`, `sent`, `cancelled`, `failed`, `bounced`), attempt count. Inbound rows carry the parsed body and classification.
 - `threads`: groups messages per lead per mailbox; holds read/unread, label (`interested`, `meeting booked`, `not interested`, `out of office`, `wrong person`, ...), assignee.
 - `events`: append-only (`sent`, `open`, `click`, `reply`, `bounce`, `unsubscribe`, `auto_reply`). Partitioned by month once volume needs it; analytics reads rollups, not raw events.
@@ -137,11 +141,12 @@ After the claim it re-checks, in one transaction:
 - blocklist and global do-not-contact;
 - mailbox status and daily cap (a mailbox can be paused between tick and send).
 
-If a check says **stop** (lead replied, unsubscribed, blocklisted), the message becomes `cancelled` and the lead state is updated. If it says **defer** (mailbox or campaign paused, cap reached, outside window), the message row is **deleted** inside the same transaction and the campaign lead goes back to `waiting` with its `next_send_at` unchanged, so a later tick creates a fresh message under the same idempotency key. Deleting a never-sent row is safe; the key only protects against two *sent* emails.
+If a check says **stop** (lead replied, unsubscribed, blocklisted), the message becomes `cancelled` and the lead state is updated. If it says **defer** (mailbox or campaign paused, cap reached, outside window), the message row is **deleted** inside the same transaction and the campaign lead goes back to `waiting` with its `next_send_at` unchanged, so a later tick creates a fresh message under the same idempotency key. Deleting a never-sent row is safe; the key only protects against two _sent_ emails.
 
 Then it renders the template (variables with fallbacks, spintax, per-lead AI snippets if precomputed), sets `List-Unsubscribe` and `List-Unsubscribe-Post` headers, threading headers for follow-ups, optional tracking pixel and link rewriting on the custom tracking domain, sends through the provider adapter, and in one transaction stores the returned `Message-ID`, marks the message `sent`, writes a `sent` event, updates `next_send_allowed_at`, and advances the campaign lead (`waiting` with `next_send_at = now + next step wait`, or `completed`).
 
 **3. Failure handling.**
+
 - Transient SMTP errors (4xx, timeouts before the server accepted the message): set the message back to `queued` and let BullMQ retry with exponential backoff, capped. After the last attempt the message is `failed` and the lead is rescheduled for the next tick.
 - Permanent errors (5xx on RCPT): mark the message and lead bounced (`bounce_type = hard`), stop the lead.
 - Auth/connection errors: mark the mailbox `error` and pause it, delete the unsent message row, return the lead to `waiting`, notify the workspace.
@@ -200,10 +205,10 @@ Warmup emails carry a per-network tag so participating mailboxes filter them out
 - **Providers:** a registry over the AI SDK. Workspaces bring their own keys (Anthropic, OpenAI, Google, OpenRouter, Mistral, Groq, any OpenAI-compatible base URL, Ollama for fully local). Cloud adds Sendry-managed credits metered through `ai_runs`.
 - **Per-feature model choice:** a cheap model for classification, a stronger one for writing; defaults set per workspace.
 - **Features**
-  - *Prospect research and enrichment:* fetch the lead's company site (through the SSRF guard), summarize it, extract facts into `leads.enrichment`. Paid data providers plug in behind an `EnrichmentProvider` interface (cloud resells them).
-  - *Personalized generation:* `{{ai.first_line}}`-style variables generated per lead in a background job before the lead's first send, stored and reviewable, never generated at send time.
-  - *Reply assistant:* intent classification plus suggested replies in the unified inbox; one click to edit and send.
-  - *Natural language campaigns:* a prompt produces a structured campaign draft (steps, waits, variants, targeting suggestions) via structured output, shown in the normal editor for review.
+  - _Prospect research and enrichment:_ fetch the lead's company site (through the SSRF guard), summarize it, extract facts into `leads.enrichment`. Paid data providers plug in behind an `EnrichmentProvider` interface (cloud resells them).
+  - _Personalized generation:_ `{{ai.first_line}}`-style variables generated per lead in a background job before the lead's first send, stored and reviewable, never generated at send time.
+  - _Reply assistant:_ intent classification plus suggested replies in the unified inbox; one click to edit and send.
+  - _Natural language campaigns:_ a prompt produces a structured campaign draft (steps, waits, variants, targeting suggestions) via structured output, shown in the normal editor for review.
 - All AI jobs run in the worker queue with per-workspace concurrency limits and are fully logged (prompt version, model, tokens, cost).
 
 ## Security
@@ -247,11 +252,11 @@ This project uses Next.js 16.5 with `cacheComponents` and `partialPrefetching` e
 
 ## Open decisions (defaults chosen, change any time)
 
-| Decision | Default | Alternative |
-| --- | --- | --- |
-| License | AGPL-3.0 | MIT (more adoption, no protection from hosted clones) |
-| Auth library | Better Auth | Auth.js, Lucia-style hand-rolled sessions |
-| Repo shape | pnpm monorepo | Single Next app with a worker entry file |
-| Product name | Sendry | |
-| Email editor | Tiptap-based rich text with variable chips | Plain textarea + Markdown |
-| Warmup network | Opt-in cloud-brokered pool | Private pool only |
+| Decision       | Default                                    | Alternative                                           |
+| -------------- | ------------------------------------------ | ----------------------------------------------------- |
+| License        | AGPL-3.0                                   | MIT (more adoption, no protection from hosted clones) |
+| Auth library   | Better Auth                                | Auth.js, Lucia-style hand-rolled sessions             |
+| Repo shape     | pnpm monorepo                              | Single Next app with a worker entry file              |
+| Product name   | Sendry                                     |                                                       |
+| Email editor   | Tiptap-based rich text with variable chips | Plain textarea + Markdown                             |
+| Warmup network | Opt-in cloud-brokered pool                 | Private pool only                                     |

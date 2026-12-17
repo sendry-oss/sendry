@@ -1,26 +1,37 @@
 {
   "name": "sendry",
-  "version": "0.1.0",
   "private": true,
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@10.30.3",
+  "engines": {
+    "node": ">=22.12"
   },
-  "dependencies": {
-    "next": "16.5.2",
-    "react": "19.3.1",
-    "react-dom": "19.3.1"
+  "scripts": {
+    "dev": "pnpm --parallel --filter @sendry/web --filter @sendry/worker dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:generate": "pnpm --filter @sendry/db generate",
+    "db:migrate": "pnpm --filter @sendry/db migrate",
+    "db:seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
+    "db:studio": "pnpm --filter @sendry/db studio"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "eslint": "^10",
-    "eslint-config-next": "16.5.2",
-    "tailwindcss": "4.3.3",
-    "typescript": "^5"
-  }
+    "@sendry/config": "workspace:*",
+    "@sendry/core": "workspace:*",
+    "@sendry/db": "workspace:*",
+    "@sendry/queue": "workspace:*",
+    "@types/node": "^22",
+    "postgres": "^3.4.11",
+    "prettier": "^3",
+    "prettier-plugin-tailwindcss": "^0.7",
+    "typescript": "^5",
+    "vitest": "^5.1.2",
+    "tsx": "^4.23.16"
+  },
+  "type": "module"
 }

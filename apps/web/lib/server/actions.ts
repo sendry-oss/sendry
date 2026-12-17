@@ -1,0 +1,177 @@
+'use server'
+
+import { headers } from 'next/headers'
+import { redirect } from 'next/navigation'
+import { refresh } from 'next/cache'
+import { z } from 'zod'
+import { requireRole, SendryError, slugify, updateWorkspace } from '@sendry/core'
+import { getAuth, requireContext, requireSession } from './auth'
+
+export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
+
+async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
+  try {
+    const data = await fn()
+    refresh()
+    return { ok: true, data }
+  } catch (err) {
+    // redirect() and notFound() throw control-flow errors that must propagate.
+    if (err && typeof err === 'object' && 'digest' in err) throw err
+    if (err instanceof SendryError) return { ok: false, error: err.message }
+    if (err instanceof z.ZodError)
+      return { ok: false, error: err.issues[0]?.message ?? 'Invalid input' }
+    const message = (err as { body?: { message?: string } })?.body?.message
+    if (message) return { ok: false, error: message }
+    console.error(err)
+    return { ok: false, error: 'Something went wrong. Please try again.' }
+  }
+}
+
+const nameSchema = z.string().trim().min(1, 'Name is required').max(80)
+
+export async function createWorkspaceAction(name: string) {
+  const result = await run(async () => {
+    await requireSession()
+    const clean = nameSchema.parse(name)
+    const ws = await getAuth().api.createOrganization({
+      headers: await headers(),
+      body: { name: clean, slug: slugify(clean) },
+    })
+    if (!ws) throw new SendryError('conflict', 'Could not create workspace')
+    await getAuth().api.setActiveOrganization({
+      headers: await headers(),
+      body: { organizationId: ws.id },
+    })
+    return ws.id
+  })
+  if (result.ok) redirect('/home')
+  return result
+}
+
+export async function switchWorkspaceAction(workspaceId: string) {
+  const result = await run(async () => {
+    await getAuth().api.setActiveOrganization({
+      headers: await headers(),
+      body: { organizationId: z.uuid().parse(workspaceId) },
+    })
+  })
+  if (result.ok) redirect('/home')
+  return result
+}
+
+export async function renameWorkspaceAction(name: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await updateWorkspace(ctx, { name })
+  })
+}
+
+const roleSchema = z.enum(['member', 'admin', 'owner'])
+
+export async function inviteMemberAction(input: { email: string; role: string }) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    requireRole(ctx, 'admin')
+    const email = z.email('Enter a valid email').parse(input.email.trim().toLowerCase())
+    const role = roleSchema.parse(input.role)
+    if (role === 'owner') requireRole(ctx, 'owner')
+    const invite = await getAuth().api.createInvitation({
+      headers: await headers(),
+      body: { email, role, organizationId: ctx.workspaceId },
+    })
+    return { id: invite.id }
+  })
+}
+
+export async function cancelInvitationAction(invitationId: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    requireRole(ctx, 'admin')
+    await getAuth().api.cancelInvitation({
+      headers: await headers(),
+      body: { invitationId: z.uuid().parse(invitationId) },
+    })
+  })
+}
+
+export async function updateMemberRoleAction(memberId: string, role: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    requireRole(ctx, 'admin')
+    const parsed = roleSchema.parse(role)
+    if (parsed === 'owner') requireRole(ctx, 'owner')
+    await getAuth().api.updateMemberRole({
+      headers: await headers(),
+      body: { memberId: z.uuid().parse(memberId), role: parsed, organizationId: ctx.workspaceId },
+    })
+  })
+}
+
+export async function removeMemberAction(memberId: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    requireRole(ctx, 'admin')
+    await getAuth().api.removeMember({
+      headers: await headers(),
+      body: { memberIdOrEmail: z.uuid().parse(memberId), organizationId: ctx.workspaceId },
+    })
+  })
+}
+
+export async function leaveWorkspaceAction() {
+  const result = await run(async () => {
+    const { ctx } = await requireContext()
+    await getAuth().api.leaveOrganization({
+      headers: await headers(),
+      body: { organizationId: ctx.workspaceId },
+    })
+  })
+  if (result.ok) redirect('/onboarding')
+  return result
+}
+
+export async function updateProfileAction(name: string) {
+  return run(async () => {
+    await requireSession()
+    await getAuth().api.updateUser({
+      headers: await headers(),
+      body: { name: nameSchema.parse(name) },
+    })
+  })
+}
+
+export async function changePasswordAction(input: {
+  currentPassword: string
+  newPassword: string
+}) {
+  return run(async () => {
+    await requireSession()
+    const newPassword = z
+      .string()
+      .min(8, 'Use at least 8 characters')
+      .max(128)
+      .parse(input.newPassword)
+    await getAuth().api.changePassword({
+      headers: await headers(),
+      body: { currentPassword: input.currentPassword, newPassword, revokeOtherSessions: true },
+    })
+  })
+}
+
+export async function acceptInvitationAction(invitationId: string) {
+  const result = await run(async () => {
+    await requireSession()
+    const res = await getAuth().api.acceptInvitation({
+      headers: await headers(),
+      body: { invitationId: z.uuid().parse(invitationId) },
+    })
+    if (res?.member) {
+      await getAuth().api.setActiveOrganization({
+        headers: await headers(),
+        body: { organizationId: res.member.organizationId },
+      })
+    }
+  })
+  if (result.ok) redirect('/home')
+  return result
+}

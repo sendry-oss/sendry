@@ -1,0 +1,42 @@
+# Local dependencies for development: run the apps on your machine with `pnpm dev`.
+#   docker compose -f docker-compose.dev.yml up -d
+name: sendry-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sendry
+    ports:
+      - '5432:5432'
+    volumes:
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+      - postgres:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '6379:6379'
+
+  # Catches system email (invites, password resets): web UI on http://localhost:8025.
+  # Set SYSTEM_SMTP_URL=smtp://localhost:1025 in .env to use it.
+  mailpit:
+    image: axllent/mailpit:v1
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+
+  # SMTP + IMAP test server for campaign sending and inbox sync tests (Phase 1).
+  greenmail:
+    image: greenmail/standalone:2.1.18
+    environment:
+      GREENMAIL_OPTS: '-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled -Dgreenmail.verbose'
+    ports:
+      - '3025:3025'
+      - '3143:3143'
+
+volumes:
+  postgres:

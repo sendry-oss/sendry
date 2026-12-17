@@ -5,6 +5,7 @@ Sources are mostly vendor help centers, API docs and pricing pages. Items marked
 ## What the leaders do
 
 ### Instantly
+
 - **Mailboxes:** Gmail and Microsoft via OAuth, plus SMTP/IMAP. Unlimited accounts reported on the Growth plan.
 - **Campaign options** ([help](https://help.instantly.ai/en/articles/9214908-campaign-options)): automatic account rotation; schedules (24/7, office hours, custom, multiple, with timezone); campaign daily limit on top of per-account limits (~30/account/day advised); gap of 9 min + up to 5 random min; max new leads per day and "prioritize new leads"; stop on reply, stop company on reply, stop on auto-reply ("AI Smart Pause"); text-only for all steps or just the first; provider matching (Gmail to Gmail) and ESP routing; one-click unsubscribe header; per-company daily cap; risky-email toggle.
 - **Slow ramp:** campaign limit grows by 2/day ([help](https://help.instantly.ai/en/articles/10056946-slow-ramp-system)).
@@ -17,6 +18,7 @@ Sources are mostly vendor help centers, API docs and pricing pages. Items marked
 - **Pricing:** Growth $47/mo (5k emails, 1k contacts), Hypergrowth $107 (125k emails, 25k contacts), Light Speed $358 (500k). The pricing page contradicts itself in places.
 
 ### Smartlead
+
 - Unlimited mailboxes with rotation; spintax, variables and Liquid conditionals; subsequences triggered by lead category; Master Inbox with tagging, OOO handling and an AI assistant (rebuilt in 2026). Rotation configuration details **[unverified]**.
 - Warmup API: `total_warmup_per_day` (20–40), `daily_rampup` (2–3), `reply_rate_percentage` (30–40); wait 14 days before campaigns (21–30 for new domains); warmup volume drops as campaign volume rises.
 - Bounce auto-protection per campaign (e.g. 3%). Inbox placement sold separately (SmartDelivery, $49–$599/mo).
@@ -24,24 +26,26 @@ Sources are mostly vendor help centers, API docs and pricing pages. Items marked
 - Pricing: Base $39 (6k sends), Pro $94 (90k), Unlimited $174 / $379. Whitelabel $29/client.
 
 ### lemlist
+
 - Multichannel sequences (email, LinkedIn, calls, SMS, WhatsApp); Liquid conditionals; condition steps on opened/clicked/replied **[partly verified]**.
 - lemwarm included; lemwarm Smart ~$49/mo adds content personalization and industry clusters.
 - lemAgent builds campaigns conversationally into the normal editable builder, on a usage budget.
 - Pricing: Email $69/mo, Multichannel $109/user, enrichment and intent signals as add-ons.
 
 ### MCP is table stakes
+
 Instantly, Smartlead (180+ tools) and lemlist (**[secondary source]**) all ship hosted MCP servers. Sendry's MCP server is necessary, not a differentiator by itself. The differentiators are that it is self-hostable, scope-gated and backed by the same service layer as the UI.
 
 ## Open-source landscape
 
-| Project | Stack, license | Status | Gap vs Instantly |
-| --- | --- | --- | --- |
-| [Warmbly](https://github.com/warmbly/warmbly) | Go, Postgres, Redis; Apache-2.0 | ~1.3k stars, very active | Strongest OSS competitor: sequences, warmup, inbox, CRM, webhooks, AI. Hosted only for enterprise. |
-| [Quickly](https://github.com/AbdelftahZowail/Quickly) | FastAPI, React; MIT | ~130 stars | Rotation, A/B, Unibox, webhooks, MCP. No warmup network; telemetry on by default. |
-| [open-cold-email](https://github.com/darkzOGx/open-cold-email) | Next.js, Prisma, BullMQ; MIT | Very early | Closest stack. Single admin, no workspaces, private-pool warmup only. |
-| [Sellbird](https://github.com/ethanplusai/sellbird) | Python inside Claude Code/Codex; AGPL | ~11.6k stars | AI SDR with approval outbox; no warmup, rotation, A/B or teams. |
-| listmonk, Mautic, Mailtrain | Go / PHP / Node | Mature | Newsletter and marketing automation, not cold outreach. |
-| [Reacher](https://github.com/reacherhq/check-if-email-exists) | Rust; MIT core | ~10.6k stars | Email verifier, not outreach. Good component; needs outbound port 25 (blocked on most clouds, needs a proxy). |
+| Project                                                        | Stack, license                        | Status                   | Gap vs Instantly                                                                                              |
+| -------------------------------------------------------------- | ------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| [Warmbly](https://github.com/warmbly/warmbly)                  | Go, Postgres, Redis; Apache-2.0       | ~1.3k stars, very active | Strongest OSS competitor: sequences, warmup, inbox, CRM, webhooks, AI. Hosted only for enterprise.            |
+| [Quickly](https://github.com/AbdelftahZowail/Quickly)          | FastAPI, React; MIT                   | ~130 stars               | Rotation, A/B, Unibox, webhooks, MCP. No warmup network; telemetry on by default.                             |
+| [open-cold-email](https://github.com/darkzOGx/open-cold-email) | Next.js, Prisma, BullMQ; MIT          | Very early               | Closest stack. Single admin, no workspaces, private-pool warmup only.                                         |
+| [Sellbird](https://github.com/ethanplusai/sellbird)            | Python inside Claude Code/Codex; AGPL | ~11.6k stars             | AI SDR with approval outbox; no warmup, rotation, A/B or teams.                                               |
+| listmonk, Mautic, Mailtrain                                    | Go / PHP / Node                       | Mature                   | Newsletter and marketing automation, not cold outreach.                                                       |
+| [Reacher](https://github.com/reacherhq/check-if-email-exists)  | Rust; MIT core                        | ~10.6k stars             | Email verifier, not outreach. Good component; needs outbound port 25 (blocked on most clouds, needs a proxy). |
 
 ## Pain points to exploit
 
