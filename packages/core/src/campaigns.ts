@@ -175,11 +175,19 @@ export async function listCampaigns(ctx: Ctx) {
     .from(campaign)
     .where(and(eq(campaign.workspaceId, ctx.workspaceId), sql`${campaign.status} <> 'archived'`))
     .orderBy(desc(campaign.createdAt))
-  const stats = await campaignStats(
-    ctx,
-    rows.map((r) => r.id),
-  )
-  return rows.map((r) => ({ ...r, stats: stats.get(r.id)! }))
+  const ids = rows.map((r) => r.id)
+  const [stats, stepCounts] = await Promise.all([
+    campaignStats(ctx, ids),
+    ids.length
+      ? getDb()
+          .select({ campaignId: sequenceStep.campaignId, n: count() })
+          .from(sequenceStep)
+          .where(inArray(sequenceStep.campaignId, ids))
+          .groupBy(sequenceStep.campaignId)
+      : [],
+  ])
+  const steps = new Map(stepCounts.map((r) => [r.campaignId, r.n]))
+  return rows.map((r) => ({ ...r, stats: stats.get(r.id)!, stepCount: steps.get(r.id) ?? 0 }))
 }
 
 export const campaignSettingsInput = z
@@ -236,13 +244,21 @@ export type SequenceInput = z.input<typeof sequenceInput>
 export async function saveSequence(ctx: Ctx, campaignId: string, raw: SequenceInput) {
   requireRole(ctx, 'member')
   const steps = sequenceInput.parse(raw)
-  await loadCampaign(ctx, campaignId)
+  const c = await loadCampaign(ctx, campaignId)
   await getDb().transaction(async (tx) => {
     const existing = await tx
       .select()
       .from(sequenceStep)
       .where(eq(sequenceStep.campaignId, campaignId))
       .orderBy(asc(sequenceStep.position))
+    // Leads mid-sequence point at steps by position: adding or removing steps while sending
+    // would make them skip or repeat one. Wording and waits can change any time.
+    if (c.status === 'active' && steps.length !== existing.length) {
+      throw new SendryError(
+        'conflict',
+        'Pause the campaign before adding or removing steps. You can edit the wording while it runs.',
+      )
+    }
     for (const [position, s] of steps.entries()) {
       const cur = existing[position]
       let stepId: string

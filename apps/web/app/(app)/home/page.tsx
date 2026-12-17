@@ -3,7 +3,14 @@ import Link from 'next/link'
 import { Suspense } from 'react'
 import { ArrowRight, Check } from 'lucide-react'
 import { env } from '@sendry/config'
-import { getWorkspace, hasRole, listMembers } from '@sendry/core'
+import {
+  countLeads,
+  getWorkspace,
+  hasRole,
+  listCampaigns,
+  listMailboxes,
+  listMembers,
+} from '@sendry/core'
 import { getWorkerStatus, type WorkerStatus } from '@sendry/queue'
 import { initials } from '@/components/app/initials'
 import { Stagger, StaggerItem } from '@/components/app/motion'
@@ -33,34 +40,51 @@ const ROLE: Record<string, string> = { owner: 'Owner', admin: 'Admin', member: '
 
 async function HomeContent() {
   const { ctx } = await requireContext()
-  const [workspace, members, worker] = await Promise.all([
+  const [workspace, members, worker, mailboxes, leadCount, campaigns] = await Promise.all([
     getWorkspace(ctx),
     listMembers(ctx),
     getWorkerStatus(),
+    listMailboxes(ctx),
+    countLeads(ctx),
+    listCampaigns(ctx),
   ])
   const canInvite = hasRole(ctx, 'admin')
 
-  const steps: { title: string; detail: string; done?: boolean; href?: string; phase?: number }[] =
-    [
-      {
-        title: 'Create a workspace',
-        detail: 'Holds your mailboxes, leads and campaigns',
-        done: true,
-      },
-      {
-        title: 'Invite your team',
-        detail: 'Teammates share the inbox and campaigns',
-        done: members.length > 1,
-        href: canInvite ? '/settings/members' : undefined,
-      },
-      {
-        title: 'Connect a mailbox',
-        detail: 'Gmail, Outlook or any SMTP and IMAP account',
-        phase: 1,
-      },
-      { title: 'Import leads', detail: 'Upload a CSV and map its columns', phase: 1 },
-      { title: 'Launch a campaign', detail: 'Write the steps and choose who gets them', phase: 1 },
-    ]
+  const steps: { title: string; detail: string; done: boolean; href?: string; cta?: string }[] = [
+    {
+      title: 'Create a workspace',
+      detail: 'Holds your mailboxes, leads and campaigns',
+      done: true,
+    },
+    {
+      title: 'Invite your team',
+      detail: 'Teammates share the inbox and campaigns',
+      done: members.length > 1,
+      href: canInvite ? '/settings/members' : undefined,
+      cta: 'Invite',
+    },
+    {
+      title: 'Connect a mailbox',
+      detail: 'Gmail, Outlook or any SMTP and IMAP account',
+      done: mailboxes.length > 0,
+      href: '/mailboxes',
+      cta: 'Connect',
+    },
+    {
+      title: 'Import leads',
+      detail: 'Upload a CSV and map its columns',
+      done: leadCount > 0,
+      href: '/leads',
+      cta: 'Import',
+    },
+    {
+      title: 'Launch a campaign',
+      detail: 'Write the steps and choose who gets them',
+      done: campaigns.some((c) => c.startedAt),
+      href: campaigns[0] ? `/campaigns/${campaigns[0].id}` : '/campaigns',
+      cta: campaigns[0] ? 'Open' : 'Create',
+    },
+  ]
   const doneCount = steps.filter((s) => s.done).length
 
   return (
@@ -114,12 +138,10 @@ async function HomeContent() {
                     ) : step.href ? (
                       <Button asChild variant="outline" size="sm">
                         <Link href={step.href}>
-                          Invite <ArrowRight />
+                          {step.cta} <ArrowRight />
                         </Link>
                       </Button>
-                    ) : (
-                      <span className="meta">phase {step.phase}</span>
-                    )}
+                    ) : null}
                   </li>
                 ))}
               </ol>

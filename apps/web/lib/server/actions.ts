@@ -5,6 +5,18 @@ import { redirect } from 'next/navigation'
 import { refresh } from 'next/cache'
 import { z } from 'zod'
 import {
+  addLeadsToCampaign,
+  archiveCampaign,
+  createCampaign,
+  launchCampaign,
+  pauseCampaign,
+  previewStep,
+  saveSequence,
+  sendTestEmail,
+  setCampaignMailboxes,
+  updateCampaign,
+  type CampaignSettingsInput,
+  type SequenceInput,
   addToBlocklist,
   addToList,
   createLead,
@@ -315,5 +327,88 @@ export async function removeFromBlocklistAction(id: string) {
   return run(async () => {
     const { ctx } = await requireContext()
     await removeFromBlocklist(ctx, z.uuid().parse(id))
+  })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Campaigns
+
+export async function createCampaignAction(name: string, timezone?: string) {
+  const result = await run(async () => {
+    const { ctx } = await requireContext()
+    return (await createCampaign(ctx, name, { timezone })).id
+  })
+  if (result.ok) redirect(`/campaigns/${result.data}`)
+  return result
+}
+
+export async function saveSequenceAction(id: string, steps: SequenceInput) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await saveSequence(ctx, z.uuid().parse(id), steps)
+  })
+}
+
+export async function updateCampaignAction(id: string, input: CampaignSettingsInput) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await updateCampaign(ctx, z.uuid().parse(id), input)
+  })
+}
+
+export async function setCampaignMailboxesAction(id: string, mailboxIds: string[]) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await setCampaignMailboxes(ctx, z.uuid().parse(id), mailboxIds)
+  })
+}
+
+export async function addListToCampaignAction(id: string, listId: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    return addLeadsToCampaign(ctx, z.uuid().parse(id), { listId: z.uuid().parse(listId) })
+  })
+}
+
+export async function launchCampaignAction(id: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await launchCampaign(ctx, z.uuid().parse(id))
+  })
+}
+
+export async function pauseCampaignAction(id: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await pauseCampaign(ctx, z.uuid().parse(id))
+  })
+}
+
+export async function archiveCampaignAction(id: string) {
+  const result = await run(async () => {
+    const { ctx } = await requireContext()
+    await archiveCampaign(ctx, z.uuid().parse(id))
+  })
+  if (result.ok) redirect('/campaigns')
+  return result
+}
+
+export async function previewStepAction(id: string, position: number) {
+  try {
+    const { ctx } = await requireContext()
+    return { ok: true as const, data: await previewStep(ctx, z.uuid().parse(id), position) }
+  } catch (err) {
+    if (err && typeof err === 'object' && 'digest' in err) throw err
+    return { ok: false as const, error: err instanceof Error ? err.message : 'Preview failed' }
+  }
+}
+
+export async function sendTestEmailAction(
+  id: string,
+  input: { position: number; to: string; mailboxId: string },
+) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await sendTestEmail(ctx, z.uuid().parse(id), input)
   })
 }

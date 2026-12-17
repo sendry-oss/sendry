@@ -44,7 +44,7 @@ Goal: a real multi-step campaign sends from real mailboxes and stops correctly.
 - [x] Send window, timezone and template logic (variables, fallbacks, seeded spintax)
 - [x] Mailboxes: SMTP/IMAP adapter, live connection check, presets, encrypted credentials, page
 - [x] Leads: CSV import with auto-mapping and chunking, dedup, lists, blocklist, page
-- [ ] Campaigns: service done (sequence, schedule, mailboxes, leads, preview, test send, launch); page next
+- [x] Campaigns: list, sequence editor with live preview and variables, schedule, mailboxes, leads, launch and pause, test send
 - [x] Send engine: scheduler tick, send job with claim, sweeper, reconciler, failure policy
 - [x] Inbox sync: IMAP polling, reply, bounce and auto-reply detection, stop-on-reply
 - [x] Unsubscribe: signed links, List-Unsubscribe one-click, confirmation page
