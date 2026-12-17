@@ -43,7 +43,13 @@ async function main() {
 
   // Repeatable system jobs: heartbeat, the send scheduler and its safety nets.
   const system = getQueue('system')
-  const every = { heartbeat: 60_000, tick: 60_000, sweep: 120_000, reconcile: 300_000 }
+  const every = {
+    heartbeat: 60_000,
+    tick: 60_000,
+    sweep: 120_000,
+    reconcile: 300_000,
+    'inbox-sync': 60_000,
+  }
   for (const [kind, ms] of Object.entries(every)) {
     await system.upsertJobScheduler(
       kind,

@@ -1,7 +1,8 @@
 import { getSessionCookie } from 'better-auth/cookies'
 import { NextResponse, type NextRequest } from 'next/server'
 
-const PUBLIC = ['/sign-in', '/sign-up', '/forgot-password', '/reset-password', '/invite']
+// `/u` is the unsubscribe link in every campaign email: recipients have no account.
+const PUBLIC = ['/sign-in', '/sign-up', '/forgot-password', '/reset-password', '/invite', '/u']
 
 /**
  * Optimistic routing only: checks that a session cookie exists. Real authorization happens in

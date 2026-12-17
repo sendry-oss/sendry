@@ -46,8 +46,9 @@ Goal: a real multi-step campaign sends from real mailboxes and stops correctly.
 - [x] Leads: CSV import with auto-mapping and chunking, dedup, lists, blocklist, page
 - [ ] Campaigns: service done (sequence, schedule, mailboxes, leads, preview, test send, launch); page next
 - [x] Send engine: scheduler tick, send job with claim, sweeper, reconciler, failure policy
-- [ ] Inbox sync: IMAP polling, reply, bounce and auto-reply detection, stop-on-reply
-- [ ] Bounce auto-pause, unsubscribe links and endpoint, campaign overview
+- [x] Inbox sync: IMAP polling, reply, bounce and auto-reply detection, stop-on-reply
+- [x] Unsubscribe: signed links, List-Unsubscribe one-click, confirmation page
+- [ ] Bounce auto-pause, campaign overview
 - [ ] Exit-criteria tests
 
 Deferred inside Phase 1 (tracked, not dropped): MX lookup during import, a virtualized leads
