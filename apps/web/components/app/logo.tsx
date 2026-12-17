@@ -4,10 +4,10 @@ import { cn } from '@/lib/utils'
 export function LogoMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden className={cn('size-5', className)}>
-      <rect width="24" height="24" rx="6" className="fill-foreground" />
+      <rect width="24" height="24" rx="6" className="fill-brand" />
       <path
         d="M6 11.6 17.5 6.5l-3.6 11-3-4.2L6 11.6Zm4.9 1.7 3-3"
-        className="stroke-background"
+        className="stroke-brand-foreground"
         strokeWidth="1.6"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -18,7 +18,7 @@ export function LogoMark({ className }: { className?: string }) {
 
 export function Logo({ className }: { className?: string }) {
   return (
-    <span className={cn('inline-flex items-center gap-2 font-medium tracking-tight', className)}>
+    <span className={cn('inline-flex items-center gap-2 text-[15px] font-medium', className)}>
       <LogoMark />
       Sendry
     </span>

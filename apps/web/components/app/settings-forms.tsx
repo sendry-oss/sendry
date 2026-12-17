@@ -1,18 +1,10 @@
 'use client'
 
-import { Copy, MoreHorizontal } from 'lucide-react'
-import { useState, useTransition } from 'react'
+import { Copy, Monitor, Moon, MoreHorizontal, Sun } from 'lucide-react'
+import { useTheme } from 'next-themes'
+import { useEffect, useState, useSyncExternalStore, useTransition } from 'react'
 import { toast } from 'sonner'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,7 +12,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -28,14 +19,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import {
   cancelInvitationAction,
   changePasswordAction,
@@ -47,6 +30,10 @@ import {
   updateProfileAction,
   type ActionResult,
 } from '@/lib/server/actions'
+import { cn } from '@/lib/utils'
+import { ConfirmDialog } from './confirm-dialog'
+import { initials } from './initials'
+import { SettingsRow, SettingsSection } from './settings-layout'
 
 function useAction() {
   const [pending, start] = useTransition()
@@ -64,78 +51,133 @@ function useAction() {
   return [pending, exec] as const
 }
 
-export function WorkspaceNameForm({ name, canEdit }: { name: string; canEdit: boolean }) {
+const ROLE_LABEL: Record<string, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
+const ROLE_HELP: Record<string, string> = {
+  owner: 'Everything, including billing and deleting the workspace',
+  admin: 'Manage members, mailboxes and settings',
+  member: 'Run campaigns and work the inbox',
+}
+
+// ---------------------------------------------------------------------------------------------
+// Workspace
+
+export function WorkspaceGeneral({ name, canEdit }: { name: string; canEdit: boolean }) {
   const [pending, exec] = useAction()
+  const [value, setValue] = useState(name)
+  const dirty = value.trim() !== name && value.trim().length > 0
   return (
-    <Card>
-      <form
-        action={(f) =>
-          exec(() => renameWorkspaceAction(String(f.get('name'))), 'Workspace renamed')
-        }
-      >
-        <CardHeader>
-          <CardTitle>Workspace name</CardTitle>
-          <CardDescription>Shown to teammates and in the workspace switcher.</CardDescription>
-        </CardHeader>
-        <CardContent>
+    <SettingsSection title="General">
+      <form action={() => exec(() => renameWorkspaceAction(value.trim()), 'Workspace renamed')}>
+        <SettingsRow
+          label="Workspace name"
+          htmlFor="workspace-name"
+          description={
+            canEdit ? 'Shown to teammates and in the switcher' : 'Only admins can rename it'
+          }
+        >
           <Input
-            name="name"
-            defaultValue={name}
+            id="workspace-name"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
             maxLength={80}
             required
             disabled={!canEdit}
-            aria-label="Workspace name"
-            className="max-w-sm"
+            className="w-full sm:w-56"
           />
-        </CardContent>
-        <CardFooter className="justify-between border-t">
-          <p className="text-muted-foreground text-xs">
-            {canEdit ? 'Admins and owners can rename.' : 'Only admins can rename the workspace.'}
-          </p>
-          <Button type="submit" size="sm" disabled={!canEdit || pending}>
-            Save
-          </Button>
-        </CardFooter>
+          {canEdit && (
+            <Button type="submit" variant="outline" disabled={!dirty || pending}>
+              Save
+            </Button>
+          )}
+        </SettingsRow>
       </form>
-    </Card>
+    </SettingsSection>
   )
 }
 
-export function LeaveWorkspaceCard({ disabledReason }: { disabledReason?: string }) {
+export function LeaveWorkspace({
+  workspaceName,
+  disabledReason,
+}: {
+  workspaceName: string
+  disabledReason?: string
+}) {
   const [pending, exec] = useAction()
+  const [open, setOpen] = useState(false)
   return (
-    <Card className="border-destructive/30">
-      <CardHeader>
-        <CardTitle>Leave workspace</CardTitle>
-        <CardDescription>
-          {disabledReason ?? 'You will lose access to everything in this workspace.'}
-        </CardDescription>
-      </CardHeader>
-      <CardFooter className="justify-end border-t">
+    <SettingsSection title="Danger zone" tone="danger">
+      <SettingsRow
+        label="Leave workspace"
+        description={disabledReason ?? 'You lose access to its campaigns, leads and inbox'}
+      >
         <Button
           variant="destructive"
-          size="sm"
           disabled={!!disabledReason || pending}
-          onClick={() => {
-            if (confirm('Leave this workspace?')) exec(() => leaveWorkspaceAction())
-          }}
+          onClick={() => setOpen(true)}
         >
-          Leave workspace
+          Leave
         </Button>
-      </CardFooter>
-    </Card>
+      </SettingsRow>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`Leave ${workspaceName}?`}
+        description="You will need a new invitation to get back in."
+        confirmLabel="Leave workspace"
+        pending={pending}
+        onConfirm={() => exec(() => leaveWorkspaceAction())}
+      />
+    </SettingsSection>
   )
 }
 
-const ROLE_LABEL: Record<string, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
+// ---------------------------------------------------------------------------------------------
+// Members
+
+function RoleSelect({
+  id,
+  value,
+  onChange,
+  canGrantOwner,
+  disabled,
+  label,
+}: {
+  id?: string
+  value: string
+  onChange: (role: string) => void
+  canGrantOwner: boolean
+  disabled?: boolean
+  label: string
+}) {
+  return (
+    <Select value={value} onValueChange={onChange} disabled={disabled}>
+      <SelectTrigger id={id} className="w-28" aria-label={label}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="end">
+        {(['member', 'admin', ...(canGrantOwner ? ['owner'] : [])] as const).map((r) => (
+          <SelectItem key={r} value={r}>
+            <span className="grid gap-0.5">
+              <span>{ROLE_LABEL[r]}</span>
+            </span>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
 
 export function InviteForm({ canInviteOwner }: { canInviteOwner: boolean }) {
   const [pending, exec] = useAction()
   const [role, setRole] = useState('member')
   const [email, setEmail] = useState('')
   return (
-    <Card>
+    <SettingsSection
+      title="Invite a teammate"
+      description="They get an email with a link to join. You can also copy the link below."
+    >
       <form
+        className="grid gap-3 p-4"
         action={() =>
           exec(
             () => inviteMemberAction({ email, role }),
@@ -146,48 +188,56 @@ export function InviteForm({ canInviteOwner }: { canInviteOwner: boolean }) {
           )
         }
       >
-        <CardHeader>
-          <CardTitle>Invite a teammate</CardTitle>
-          <CardDescription>
-            They get an email with a link to join. You can also copy the link below.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="grid flex-1 gap-2">
-            <Label htmlFor="invite-email">Email</Label>
-            <Input
-              id="invite-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="teammate@company.com"
-              required
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="invite-role">Role</Label>
-            <Select value={role} onValueChange={setRole}>
-              <SelectTrigger id="invite-role" className="w-32">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="member">Member</SelectItem>
-                <SelectItem value="admin">Admin</SelectItem>
-                {canInviteOwner && <SelectItem value="owner">Owner</SelectItem>}
-              </SelectContent>
-            </Select>
-          </div>
-          <Button type="submit" disabled={pending}>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            id="invite-email"
+            type="email"
+            aria-label="Email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@company.com"
+            required
+            className="flex-1"
+          />
+          <RoleSelect
+            id="invite-role"
+            value={role}
+            onChange={setRole}
+            canGrantOwner={canInviteOwner}
+            label="Role"
+          />
+          <Button type="submit" disabled={pending || !email}>
             {pending ? 'Sending…' : 'Send invite'}
           </Button>
-        </CardContent>
+        </div>
+        <p className="text-muted-foreground text-[13px]">
+          {ROLE_LABEL[role]}s can {ROLE_HELP[role]?.charAt(0).toLowerCase()}
+          {ROLE_HELP[role]?.slice(1)}
+        </p>
       </form>
-    </Card>
+    </SettingsSection>
   )
 }
 
 type Member = { id: string; userId: string; name: string; email: string; role: string }
 type Invite = { id: string; email: string; role: string | null; expiresAt: Date }
+
+function PersonCell({ name, email, you }: { name: string; email: string; you?: boolean }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <span className="bg-secondary flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-medium">
+        {initials(name)}
+      </span>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium">
+          {name}
+          {you && <span className="text-muted-foreground font-normal"> · you</span>}
+        </p>
+        <p className="text-muted-foreground truncate text-[13px]">{email}</p>
+      </div>
+    </div>
+  )
+}
 
 export function MembersTable({
   members,
@@ -201,98 +251,96 @@ export function MembersTable({
   isOwner: boolean
 }) {
   const [pending, exec] = useAction()
+  const [removing, setRemoving] = useState<Member | null>(null)
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Members</CardTitle>
-        <CardDescription>
-          {members.length} {members.length === 1 ? 'person has' : 'people have'} access.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="px-0">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="pl-6">Name</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead className="w-12 pr-6" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {members.map((m) => {
-              // Admins manage members and admins; only owners touch owners.
-              const editable =
-                canManage && m.userId !== currentUserId && (isOwner || m.role !== 'owner')
-              return (
-                <TableRow key={m.id}>
-                  <TableCell className="pl-6">
-                    <div className="font-medium">
-                      {m.name}{' '}
-                      {m.userId === currentUserId && (
-                        <span className="text-muted-foreground font-normal">(you)</span>
-                      )}
-                    </div>
-                    <div className="text-muted-foreground text-xs">{m.email}</div>
-                  </TableCell>
-                  <TableCell>
-                    {editable ? (
-                      <Select
-                        value={m.role}
-                        disabled={pending}
-                        onValueChange={(role) =>
-                          exec(() => updateMemberRoleAction(m.id, role), 'Role updated')
-                        }
+    <SettingsSection
+      title="Members"
+      description={`${members.length} ${members.length === 1 ? 'person has' : 'people have'} access`}
+    >
+      <ul className="divide-y">
+        {members.map((m) => {
+          // Admins manage members and admins; only owners touch owners.
+          const editable =
+            canManage && m.userId !== currentUserId && (isOwner || m.role !== 'owner')
+          return (
+            <li key={m.id} className="flex items-center gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <PersonCell name={m.name} email={m.email} you={m.userId === currentUserId} />
+              </div>
+              {editable ? (
+                <RoleSelect
+                  value={m.role}
+                  disabled={pending}
+                  onChange={(role) =>
+                    exec(() => updateMemberRoleAction(m.id, role), 'Role updated')
+                  }
+                  canGrantOwner={isOwner}
+                  label={`Role for ${m.name}`}
+                />
+              ) : (
+                <span className="text-soft-foreground w-28 px-2.5 text-sm">
+                  {ROLE_LABEL[m.role] ?? m.role}
+                </span>
+              )}
+              <div className="w-8">
+                {editable && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-muted-foreground"
+                        aria-label={`Actions for ${m.name}`}
                       >
-                        <SelectTrigger size="sm" className="w-28" aria-label={`Role for ${m.name}`}>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="member">Member</SelectItem>
-                          <SelectItem value="admin">Admin</SelectItem>
-                          {isOwner && <SelectItem value="owner">Owner</SelectItem>}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <Badge variant="secondary" className="font-normal">
-                        {ROLE_LABEL[m.role] ?? m.role}
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="pr-6 text-right">
-                    {editable && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-7"
-                            aria-label={`Actions for ${m.name}`}
-                          >
-                            <MoreHorizontal />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => {
-                              if (confirm(`Remove ${m.name} from this workspace?`))
-                                exec(() => removeMemberAction(m.id), 'Member removed')
-                            }}
-                          >
-                            Remove from workspace
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </TableCell>
-                </TableRow>
-              )
-            })}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+                        <MoreHorizontal />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(m)}>
+                        Remove from workspace
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      <ConfirmDialog
+        open={!!removing}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title={`Remove ${removing?.name}?`}
+        description="They lose access right away. You can invite them again later."
+        confirmLabel="Remove"
+        pending={pending}
+        onConfirm={() => {
+          const m = removing
+          if (!m) return
+          exec(
+            () => removeMemberAction(m.id),
+            'Member removed',
+            () => setRemoving(null),
+          )
+        }}
+      />
+    </SettingsSection>
   )
+}
+
+function useNow() {
+  // Stable on the server, live on the client: avoids hydration mismatches on relative dates.
+  return useSyncExternalStore(
+    () => () => {},
+    () => Date.now(),
+    () => 0,
+  )
+}
+
+function expiresIn(date: Date, now: number) {
+  if (!now) return ''
+  const days = Math.round((new Date(date).getTime() - now) / 86_400_000)
+  return days <= 0 ? 'expires today' : `expires in ${days}d`
 }
 
 export function PendingInvitations({
@@ -305,94 +353,90 @@ export function PendingInvitations({
   canManage: boolean
 }) {
   const [pending, exec] = useAction()
+  const now = useNow()
   if (invites.length === 0) return null
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Pending invitations</CardTitle>
-      </CardHeader>
-      <CardContent className="px-0">
-        <Table>
-          <TableBody>
-            {invites.map((inv) => (
-              <TableRow key={inv.id}>
-                <TableCell className="pl-6">
-                  <div className="font-medium">{inv.email}</div>
-                  <div className="text-muted-foreground text-xs">
-                    {ROLE_LABEL[inv.role ?? 'member']} · expires{' '}
-                    {new Date(inv.expiresAt).toLocaleDateString()}
-                  </div>
-                </TableCell>
-                <TableCell className="pr-6 text-right">
-                  <div className="flex justify-end gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={async () => {
-                        await navigator.clipboard.writeText(`${appUrl}/invite/${inv.id}`)
-                        toast.success('Invite link copied')
-                      }}
-                    >
-                      <Copy /> Copy link
-                    </Button>
-                    {canManage && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-8"
-                            aria-label={`Actions for ${inv.email}`}
-                          >
-                            <MoreHorizontal />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            variant="destructive"
-                            disabled={pending}
-                            onSelect={() =>
-                              exec(() => cancelInvitationAction(inv.id), 'Invitation revoked')
-                            }
-                          >
-                            Revoke invitation
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+    <SettingsSection title="Pending invitations">
+      <ul className="divide-y">
+        {invites.map((inv) => (
+          <li key={inv.id} className="flex items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm">{inv.email}</p>
+              <p className="meta mt-0.5">
+                {ROLE_LABEL[inv.role ?? 'member']?.toLowerCase()} · {expiresIn(inv.expiresAt, now)}
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-soft-foreground"
+              onClick={async () => {
+                await navigator.clipboard.writeText(`${appUrl}/invite/${inv.id}`)
+                toast.success('Invite link copied')
+              }}
+            >
+              <Copy /> Copy link
+            </Button>
+            {canManage && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground"
+                    aria-label={`Actions for ${inv.email}`}
+                  >
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={pending}
+                    onSelect={() =>
+                      exec(() => cancelInvitationAction(inv.id), 'Invitation revoked')
+                    }
+                  >
+                    Revoke invitation
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </li>
+        ))}
+      </ul>
+    </SettingsSection>
   )
 }
 
+// ---------------------------------------------------------------------------------------------
+// Account
+
 export function ProfileForm({ name, email }: { name: string; email: string }) {
   const [pending, exec] = useAction()
+  const [value, setValue] = useState(name)
+  const dirty = value.trim() !== name && value.trim().length > 0
   return (
-    <Card>
-      <form
-        action={(f) => exec(() => updateProfileAction(String(f.get('name'))), 'Profile updated')}
-      >
-        <CardHeader>
-          <CardTitle>Profile</CardTitle>
-          <CardDescription>Signed in as {email}.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid max-w-sm gap-2">
-          <Label htmlFor="profile-name">Name</Label>
-          <Input id="profile-name" name="name" defaultValue={name} maxLength={80} required />
-        </CardContent>
-        <CardFooter className="justify-end border-t">
-          <Button type="submit" size="sm" disabled={pending}>
+    <SettingsSection title="Profile">
+      <form action={() => exec(() => updateProfileAction(value.trim()), 'Profile updated')}>
+        <SettingsRow label="Name" htmlFor="profile-name" description="Shown to your teammates">
+          <Input
+            id="profile-name"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            maxLength={80}
+            required
+            className="w-full sm:w-56"
+          />
+          <Button type="submit" variant="outline" disabled={!dirty || pending}>
             Save
           </Button>
-        </CardFooter>
+        </SettingsRow>
       </form>
-    </Card>
+      <SettingsRow label="Email" description="Used to sign in">
+        <span className="text-soft-foreground truncate text-sm">{email}</span>
+      </SettingsRow>
+    </SettingsSection>
   )
 }
 
@@ -400,9 +444,10 @@ export function PasswordForm() {
   const [pending, exec] = useAction()
   const [key, setKey] = useState(0)
   return (
-    <Card>
+    <SettingsSection title="Password" description="Changing it signs you out on other devices">
       <form
         key={key}
+        className="grid gap-4 p-4"
         action={(f) =>
           exec(
             () =>
@@ -415,13 +460,11 @@ export function PasswordForm() {
           )
         }
       >
-        <CardHeader>
-          <CardTitle>Password</CardTitle>
-          <CardDescription>Changing it signs you out everywhere else.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid max-w-sm gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-2">
-            <Label htmlFor="current">Current password</Label>
+            <label htmlFor="current" className="text-[13px] font-medium">
+              Current password
+            </label>
             <Input
               id="current"
               name="current"
@@ -431,7 +474,9 @@ export function PasswordForm() {
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="next">New password</Label>
+            <label htmlFor="next" className="text-[13px] font-medium">
+              New password
+            </label>
             <Input
               id="next"
               name="next"
@@ -441,13 +486,60 @@ export function PasswordForm() {
               required
             />
           </div>
-        </CardContent>
-        <CardFooter className="justify-end border-t">
-          <Button type="submit" size="sm" disabled={pending}>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-muted-foreground text-[13px]">At least 8 characters</p>
+          <Button type="submit" variant="outline" disabled={pending}>
             Change password
           </Button>
-        </CardFooter>
+        </div>
       </form>
-    </Card>
+    </SettingsSection>
+  )
+}
+
+const THEMES = [
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+  { value: 'system', label: 'System', icon: Monitor },
+]
+
+export function AppearanceForm() {
+  const { theme, setTheme } = useTheme()
+  const [mounted, setMounted] = useState(false)
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- theme is only known on the client
+  useEffect(() => setMounted(true), [])
+  return (
+    <SettingsSection title="Appearance">
+      <SettingsRow label="Theme" description="System follows your device setting">
+        <div
+          role="radiogroup"
+          aria-label="Theme"
+          className="bg-muted inline-flex rounded-lg border p-0.5"
+        >
+          {THEMES.map((t) => {
+            const active = mounted && theme === t.value
+            return (
+              <button
+                key={t.value}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setTheme(t.value)}
+                className={cn(
+                  'flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[13px] transition-colors',
+                  active
+                    ? 'bg-background text-foreground ring-border shadow-[0_1px_2px_rgb(0_0_0/0.08)] ring-1'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <t.icon className="size-3.5" />
+                {t.label}
+              </button>
+            )
+          })}
+        </div>
+      </SettingsRow>
+    </SettingsSection>
   )
 }

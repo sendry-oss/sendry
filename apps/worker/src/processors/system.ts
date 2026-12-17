@@ -1,8 +1,8 @@
 import type { Job } from 'bullmq'
 import type { Logger } from '@sendry/config'
-import { getRedis, type QueuePayloads } from '@sendry/queue'
+import { getRedis, HEARTBEAT_KEY, type QueuePayloads } from '@sendry/queue'
 
-export const HEARTBEAT_KEY = 'sendry:worker:heartbeat'
+export { HEARTBEAT_KEY }
 
 export function createSystemProcessor(log: Logger) {
   return async (job: Job<QueuePayloads['system']>) => {

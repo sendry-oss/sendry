@@ -78,3 +78,22 @@ export async function closeQueues() {
 }
 
 export const QUEUE_PREFIX = 'sendry'
+
+/** Redis key the worker refreshes on every heartbeat job (expires after 3 minutes). */
+export const HEARTBEAT_KEY = 'sendry:worker:heartbeat'
+
+export type WorkerStatus =
+  { state: 'running'; lastBeat: Date } | { state: 'stopped' } | { state: 'unknown' }
+
+/** Whether a worker has checked in recently. Never throws and never waits long on Redis. */
+export async function getWorkerStatus(timeoutMs = 800): Promise<WorkerStatus> {
+  try {
+    const value = await Promise.race([
+      getRedis().get(HEARTBEAT_KEY),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), timeoutMs)),
+    ])
+    return value ? { state: 'running', lastBeat: new Date(value) } : { state: 'stopped' }
+  } catch {
+    return { state: 'unknown' }
+  }
+}

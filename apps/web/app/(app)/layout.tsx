@@ -40,11 +40,12 @@ const SKELETON_WIDTHS = ['60%', '45%', '70%', '50%', '65%', '40%', '55%']
 
 function SidebarFallback() {
   return (
-    <Sidebar collapsible="icon" variant="inset">
-      <SidebarHeader>
-        <Skeleton className="h-12 w-full" />
+    <Sidebar collapsible="icon">
+      <SidebarHeader className="gap-2 p-2">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-8 w-full" />
       </SidebarHeader>
-      <SidebarContent className="gap-3 px-4 pt-2">
+      <SidebarContent className="gap-4 px-4 pt-4">
         {SKELETON_WIDTHS.map((w, i) => (
           <div key={i} className="flex items-center gap-2">
             <Skeleton className="size-4" />

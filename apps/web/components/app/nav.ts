@@ -14,21 +14,31 @@ export type NavItem = {
   title: string
   href: string
   icon: LucideIcon
-  /** Roadmap phase that ships the page; items with a phase render as "soon". */
+  /** Roadmap phase that ships the page. Items with a phase are listed but not linked yet. */
   phase?: number
   shortcut?: string
 }
 
-export const MAIN_NAV: NavItem[] = [
-  { title: 'Home', href: '/home', icon: House, shortcut: 'G H' },
-  { title: 'Inbox', href: '/inbox', icon: Inbox, phase: 2 },
+export const MAIN_NAV: NavItem[] = [{ title: 'Home', href: '/home', icon: House, shortcut: 'G H' }]
+
+/** Planned pages, shown in their own quiet group so the sidebar previews the product honestly. */
+export const ROADMAP_NAV: NavItem[] = [
   { title: 'Campaigns', href: '/campaigns', icon: Megaphone, phase: 1 },
   { title: 'Leads', href: '/leads', icon: Users, phase: 1 },
   { title: 'Mailboxes', href: '/mailboxes', icon: Mail, phase: 1 },
-  { title: 'Warmup', href: '/warmup', icon: Flame, phase: 3 },
+  { title: 'Inbox', href: '/inbox', icon: Inbox, phase: 2 },
   { title: 'Analytics', href: '/analytics', icon: BarChart3, phase: 2 },
+  { title: 'Warmup', href: '/warmup', icon: Flame, phase: 3 },
 ]
 
 export const SETTINGS_NAV: NavItem[] = [
   { title: 'Settings', href: '/settings/workspace', icon: Settings, shortcut: 'G S' },
 ]
+
+/** Page titles for the header breadcrumb. */
+export const PAGE_TITLES: Record<string, string> = {
+  '/home': 'Home',
+  '/settings/workspace': 'Settings',
+  '/settings/members': 'Settings',
+  '/settings/account': 'Settings',
+}

@@ -20,7 +20,7 @@ export type SidebarWorkspace = { id: string; name: string; role: string }
 
 function WorkspaceAvatar({ name }: { name: string }) {
   return (
-    <div className="bg-foreground text-background flex aspect-square size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-medium">
+    <div className="bg-foreground text-background flex aspect-square size-5 shrink-0 items-center justify-center rounded-[5px] text-[10px] font-medium">
       {initials(name)}
     </div>
   )
@@ -43,19 +43,13 @@ export function WorkspaceSwitcher({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
-              size="lg"
-              className="data-[state=open]:bg-sidebar-accent"
+              className="data-[state=open]:bg-sidebar-accent h-10 group-data-[collapsible=icon]:p-1.5!"
               disabled={pending}
               data-testid="workspace-switcher"
             >
               <WorkspaceAvatar name={active?.name ?? ''} />
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{active?.name}</span>
-                <span className="text-muted-foreground truncate text-xs capitalize">
-                  {active?.role}
-                </span>
-              </div>
-              <ChevronsUpDown className="ml-auto size-4 opacity-60" />
+              <span className="text-foreground flex-1 truncate font-medium">{active?.name}</span>
+              <ChevronsUpDown className="text-muted-foreground ml-auto size-3.5!" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -77,8 +71,9 @@ export function WorkspaceSwitcher({
                 }}
               >
                 <WorkspaceAvatar name={ws.name} />
-                <span className="truncate">{ws.name}</span>
-                {ws.id === activeId && <Check className="ml-auto size-4" />}
+                <span className="flex-1 truncate">{ws.name}</span>
+                <span className="meta capitalize">{ws.role}</span>
+                {ws.id === activeId && <Check className="size-4" />}
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />

@@ -1,11 +1,15 @@
 import { Skeleton } from '@/components/ui/skeleton'
 
-export function PageSkeleton() {
+/** Matches a settings page: section titles over hairline boxes. */
+export function SettingsSkeleton() {
   return (
-    <div className="grid gap-4">
-      <Skeleton className="h-7 w-48" />
-      <Skeleton className="h-4 w-80" />
-      <Skeleton className="mt-4 h-40 w-full" />
-    </div>
+    <>
+      {[72, 120].map((h, i) => (
+        <div key={i} className="grid gap-3">
+          <Skeleton className="h-5 w-32" />
+          <Skeleton className="w-full rounded-xl" style={{ height: h }} />
+        </div>
+      ))}
+    </>
   )
 }

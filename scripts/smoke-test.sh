@@ -20,7 +20,7 @@ echo "→ session has an active workspace"
 curl -fsS -b "$JAR" "$WEB/api/auth/get-session" | grep -q '"activeOrganizationId":"[0-9a-f-]\{36\}"'
 
 echo "→ authenticated home page renders"
-curl -fsS -b "$JAR" "$WEB/home" | grep -q "Everything you need to send your first campaign"
+curl -fsS -b "$JAR" "$WEB/home" | grep -q 'data-page="home"'
 
 echo "→ signed-out users are redirected"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/home")" = "307"

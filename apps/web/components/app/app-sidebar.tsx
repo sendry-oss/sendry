@@ -2,22 +2,22 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Badge } from '@/components/ui/badge'
+import { Search } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
 } from '@/components/ui/sidebar'
-import { Kbd } from '@/components/ui/kbd'
-import { Search } from 'lucide-react'
-import { MAIN_NAV, SETTINGS_NAV, type NavItem } from './nav'
+import { Kbd, KbdGroup } from '@/components/ui/kbd'
+import { MAIN_NAV, ROADMAP_NAV, SETTINGS_NAV, type NavItem } from './nav'
 import { UserMenu, type SidebarUser } from './user-menu'
 import { WorkspaceSwitcher, type SidebarWorkspace } from './workspace-switcher'
 import { openCommandMenu } from './command-menu'
@@ -25,37 +25,47 @@ import { openCommandMenu } from './command-menu'
 function NavLinks({ items }: { items: NavItem[] }) {
   const pathname = usePathname()
   return (
-    <SidebarMenu>
+    <SidebarMenu className="gap-0.5">
       {items.map((item) => {
-        const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
-        if (item.phase) {
-          return (
-            <SidebarMenuItem key={item.href}>
-              <SidebarMenuButton
-                disabled
-                tooltip={`${item.title} (coming soon)`}
-                className="opacity-60"
-              >
-                <item.icon />
-                <span>{item.title}</span>
-                <Badge variant="outline" className="ml-auto h-4 px-1.5 text-[10px] font-normal">
-                  Soon
-                </Badge>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          )
-        }
+        const active =
+          pathname === item.href ||
+          pathname.startsWith(`${item.href}/`) ||
+          (item.href.startsWith('/settings') && pathname.startsWith('/settings'))
         return (
           <SidebarMenuItem key={item.href}>
             <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
               <Link href={item.href}>
-                <item.icon />
+                <item.icon strokeWidth={1.75} />
                 <span>{item.title}</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
         )
       })}
+    </SidebarMenu>
+  )
+}
+
+function RoadmapLinks({ items }: { items: NavItem[] }) {
+  return (
+    <SidebarMenu className="gap-0.5">
+      {items.map((item) => (
+        <SidebarMenuItem key={item.href}>
+          <SidebarMenuButton
+            asChild
+            tooltip={`${item.title} arrives in phase ${item.phase}`}
+            className="text-muted-foreground hover:text-muted-foreground cursor-default hover:bg-transparent active:bg-transparent"
+          >
+            <div title={`Arrives in phase ${item.phase} of the roadmap`}>
+              <item.icon strokeWidth={1.75} className="opacity-70" />
+              <span className="flex-1">{item.title}</span>
+              <span className="meta text-[11px] group-data-[collapsible=icon]:hidden">
+                P{item.phase}
+              </span>
+            </div>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      ))}
     </SidebarMenu>
   )
 }
@@ -70,8 +80,8 @@ export function AppSidebar({
   activeWorkspaceId: string
 }) {
   return (
-    <Sidebar collapsible="icon" variant="inset">
-      <SidebarHeader>
+    <Sidebar collapsible="icon">
+      <SidebarHeader className="gap-1 p-2 pb-0">
         <WorkspaceSwitcher workspaces={workspaces} activeId={activeWorkspaceId} />
         <SidebarMenu>
           <SidebarMenuItem>
@@ -80,17 +90,28 @@ export function AppSidebar({
               tooltip="Search"
               className="text-muted-foreground"
             >
-              <Search />
+              <Search strokeWidth={1.75} />
               <span>Search</span>
-              <Kbd className="ml-auto">⌘K</Kbd>
+              <KbdGroup className="ml-auto group-data-[collapsible=icon]:hidden">
+                <Kbd>⌘</Kbd>
+                <Kbd>K</Kbd>
+              </KbdGroup>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
+      <SidebarContent className="gap-0">
+        <SidebarGroup className="pt-3">
           <SidebarGroupContent>
             <NavLinks items={MAIN_NAV} />
+          </SidebarGroupContent>
+        </SidebarGroup>
+        <SidebarGroup className="pt-4">
+          <SidebarGroupLabel className="text-muted-foreground h-6 text-xs font-normal">
+            On the roadmap
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            <RoadmapLinks items={ROADMAP_NAV} />
           </SidebarGroupContent>
         </SidebarGroup>
         <SidebarGroup className="mt-auto">
@@ -99,7 +120,7 @@ export function AppSidebar({
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter>
+      <SidebarFooter className="border-sidebar-border border-t p-2">
         <UserMenu user={user} />
       </SidebarFooter>
       <SidebarRail />

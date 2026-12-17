@@ -40,19 +40,17 @@ export function UserMenu({ user }: { user: SidebarUser }) {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
-              size="lg"
-              className="data-[state=open]:bg-sidebar-accent"
+              className="data-[state=open]:bg-sidebar-accent h-10 group-data-[collapsible=icon]:p-1.5!"
               data-testid="user-menu"
             >
-              <Avatar className="size-7 rounded-full">
+              <Avatar className="size-5 rounded-full">
                 {user.image && <AvatarImage src={user.image} alt="" />}
-                <AvatarFallback className="text-[11px]">{initials(user.name)}</AvatarFallback>
+                <AvatarFallback className="bg-secondary text-[9px] font-medium">
+                  {initials(user.name)}
+                </AvatarFallback>
               </Avatar>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{user.name}</span>
-                <span className="text-muted-foreground truncate text-xs">{user.email}</span>
-              </div>
-              <ChevronsUpDown className="ml-auto size-4 opacity-60" />
+              <span className="text-foreground flex-1 truncate">{user.name}</span>
+              <ChevronsUpDown className="text-muted-foreground ml-auto size-3.5!" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent

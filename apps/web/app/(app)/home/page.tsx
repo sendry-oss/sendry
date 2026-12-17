@@ -1,13 +1,17 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Suspense } from 'react'
-import { ArrowRight, CheckCircle2, Circle } from 'lucide-react'
-import { getWorkspace, listMembers } from '@sendry/core'
-import { PageBody, PageHeader } from '@/components/app/page-header'
-import { PageSkeleton } from '@/components/app/page-skeleton'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { ArrowRight, Check } from 'lucide-react'
+import { env } from '@sendry/config'
+import { getWorkspace, hasRole, listMembers } from '@sendry/core'
+import { getWorkerStatus, type WorkerStatus } from '@sendry/queue'
+import { initials } from '@/components/app/initials'
+import { PageBody, PageHeader, PageTitle } from '@/components/app/page-header'
+import { SequenceDiagram } from '@/components/app/sequence-diagram'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { requireContext } from '@/lib/server/auth'
+import { cn } from '@/lib/utils'
 
 export const metadata: Metadata = { title: 'Home' }
 
@@ -16,7 +20,7 @@ export default function HomePage() {
     <>
       <PageHeader title="Home" />
       <PageBody>
-        <Suspense fallback={<PageSkeleton />}>
+        <Suspense fallback={<HomeSkeleton />}>
           <HomeContent />
         </Suspense>
       </PageBody>
@@ -24,71 +28,192 @@ export default function HomePage() {
   )
 }
 
-async function HomeContent() {
-  const { ctx, user } = await requireContext()
-  const [workspace, members] = await Promise.all([getWorkspace(ctx), listMembers(ctx)])
+const ROLE: Record<string, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
 
-  const steps = [
-    { title: 'Create your workspace', done: true },
-    { title: 'Invite your team', done: members.length > 1, href: '/settings/members' },
-    { title: 'Connect a mailbox', phase: 1 },
-    { title: 'Import leads from CSV', phase: 1 },
-    { title: 'Launch your first campaign', phase: 1 },
-  ]
+async function HomeContent() {
+  const { ctx } = await requireContext()
+  const [workspace, members, worker] = await Promise.all([
+    getWorkspace(ctx),
+    listMembers(ctx),
+    getWorkerStatus(),
+  ])
+  const canInvite = hasRole(ctx, 'admin')
+
+  const steps: { title: string; detail: string; done?: boolean; href?: string; phase?: number }[] =
+    [
+      {
+        title: 'Create a workspace',
+        detail: 'Holds your mailboxes, leads and campaigns',
+        done: true,
+      },
+      {
+        title: 'Invite your team',
+        detail: 'Teammates share the inbox and campaigns',
+        done: members.length > 1,
+        href: canInvite ? '/settings/members' : undefined,
+      },
+      {
+        title: 'Connect a mailbox',
+        detail: 'Gmail, Outlook or any SMTP and IMAP account',
+        phase: 1,
+      },
+      { title: 'Import leads', detail: 'Upload a CSV and map its columns', phase: 1 },
+      { title: 'Launch a campaign', detail: 'Write the steps and choose who gets them', phase: 1 },
+    ]
+  const doneCount = steps.filter((s) => s.done).length
 
   return (
-    <div className="grid gap-8">
-      <div className="grid gap-1">
-        <h2 className="text-2xl font-semibold tracking-tight">
-          Welcome, {user.name.split(' ')[0]}
-        </h2>
-        <p className="text-muted-foreground text-sm">
-          {workspace.name} · {members.length} {members.length === 1 ? 'member' : 'members'}
-        </p>
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Get started</CardTitle>
-          <CardDescription>Everything you need to send your first campaign.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-1">
-          {steps.map((s) => {
-            const content = (
-              <>
-                {s.done ? (
-                  <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-500" />
-                ) : (
-                  <Circle className="text-muted-foreground size-4" />
-                )}
-                <span className={s.done ? 'text-muted-foreground line-through' : ''}>
-                  {s.title}
-                </span>
-                {s.phase && (
-                  <Badge variant="secondary" className="ml-auto font-normal">
-                    Coming soon
-                  </Badge>
-                )}
-                {s.href && !s.done && (
-                  <ArrowRight className="text-muted-foreground ml-auto size-4" />
-                )}
-              </>
-            )
-            return s.href && !s.done ? (
+    <div data-page="home" className="enter">
+      <PageTitle
+        title={workspace.name}
+        description={`${members.length} ${members.length === 1 ? 'member' : 'members'} · You are ${ROLE[ctx.role]?.toLowerCase()}`}
+      />
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="grid min-w-0 content-start gap-6">
+          <SequenceDiagram />
+
+          <section className="bg-card rounded-xl border">
+            <div className="flex items-baseline justify-between px-5 pt-5 pb-3">
+              <h2 className="text-[15px] font-medium">Get ready to send</h2>
+              <span className="meta">
+                {doneCount} of {steps.length} done
+              </span>
+            </div>
+            <ol>
+              {steps.map((step, i) => (
+                <li
+                  key={step.title}
+                  className="grid min-h-14 grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-3 border-t px-5 py-3"
+                >
+                  <span className="meta">{String(i + 1).padStart(2, '0')}</span>
+                  <div className="min-w-0">
+                    <p
+                      className={cn('text-sm', step.done ? 'text-muted-foreground' : 'font-medium')}
+                    >
+                      {step.title}
+                    </p>
+                    {!step.done && (
+                      <p className="text-muted-foreground truncate text-[13px]">{step.detail}</p>
+                    )}
+                  </div>
+                  {step.done ? (
+                    <span className="text-muted-foreground flex items-center gap-1.5 text-[13px]">
+                      <Check className="text-success size-4" /> Done
+                    </span>
+                  ) : step.href ? (
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={step.href}>
+                        Invite <ArrowRight />
+                      </Link>
+                    </Button>
+                  ) : (
+                    <span className="meta">phase {step.phase}</span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
+
+        <aside className="grid content-start gap-6">
+          <section className="bg-card rounded-xl border">
+            <div className="flex items-baseline justify-between px-4 pt-4 pb-2">
+              <h2 className="text-sm font-medium">Team</h2>
+              <span className="meta">{members.length}</span>
+            </div>
+            <ul className="px-2 pb-2">
+              {members.slice(0, 6).map((m) => (
+                <li key={m.id} className="flex h-10 items-center gap-3 rounded-md px-2">
+                  <span className="bg-secondary flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-medium">
+                    {initials(m.name)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm">{m.name}</span>
+                  <span className="meta">{ROLE[m.role] ?? m.role}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="border-t px-4 py-3">
               <Link
-                key={s.title}
-                href={s.href}
-                className="hover:bg-muted flex items-center gap-3 rounded-md px-2 py-2 text-sm"
+                href="/settings/members"
+                className="text-soft-foreground hover:text-foreground inline-flex items-center gap-1 text-[13px] transition-colors"
               >
-                {content}
+                {canInvite ? 'Invite or manage members' : 'View members'}
+                <ArrowRight className="size-3.5" />
               </Link>
-            ) : (
-              <div key={s.title} className="flex items-center gap-3 px-2 py-2 text-sm">
-                {content}
-              </div>
-            )
-          })}
-        </CardContent>
-      </Card>
+            </div>
+          </section>
+
+          <section className="bg-card rounded-xl border">
+            <h2 className="px-4 pt-4 pb-2 text-sm font-medium">This instance</h2>
+            <dl className="grid gap-0 px-4 pb-3 text-[13px]">
+              <InstanceRow label="Worker">
+                <WorkerState status={worker} />
+              </InstanceRow>
+              <InstanceRow label="Sign-up">
+                {env().ALLOW_SIGNUP ? 'Open' : 'Invite only'}
+              </InstanceRow>
+              <InstanceRow label="Version">
+                <span className="font-mono text-xs">0.1.0</span>
+              </InstanceRow>
+            </dl>
+          </section>
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+function InstanceRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex h-9 items-center justify-between gap-3 border-b last:border-b-0">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="text-right">{children}</dd>
+    </div>
+  )
+}
+
+function WorkerState({ status }: { status: WorkerStatus }) {
+  const label =
+    status.state === 'running'
+      ? 'Running'
+      : status.state === 'stopped'
+        ? 'Not running'
+        : 'Redis unreachable'
+  return (
+    <span className="inline-flex items-center gap-2" title={lastBeatTitle(status)}>
+      <span
+        className={cn(
+          'size-1.5 rounded-full',
+          status.state === 'running' ? 'bg-success' : 'bg-destructive',
+        )}
+      />
+      {label}
+    </span>
+  )
+}
+
+function lastBeatTitle(status: WorkerStatus) {
+  if (status.state !== 'running') return undefined
+  return `Last heartbeat ${status.lastBeat.toLocaleTimeString()}`
+}
+
+function HomeSkeleton() {
+  return (
+    <div>
+      <div className="mb-8 grid gap-2">
+        <Skeleton className="h-8 w-56" />
+        <Skeleton className="h-4 w-40" />
+      </div>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="grid gap-6">
+          <Skeleton className="h-56 rounded-xl" />
+          <Skeleton className="h-80 rounded-xl" />
+        </div>
+        <div className="grid content-start gap-6">
+          <Skeleton className="h-48 rounded-xl" />
+          <Skeleton className="h-40 rounded-xl" />
+        </div>
+      </div>
     </div>
   )
 }
