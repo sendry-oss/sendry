@@ -48,12 +48,12 @@ Goal: a real multi-step campaign sends from real mailboxes and stops correctly.
 - [x] Send engine: scheduler tick, send job with claim, sweeper, reconciler, failure policy
 - [x] Inbox sync: IMAP polling, reply, bounce and auto-reply detection, stop-on-reply
 - [x] Unsubscribe: signed links, List-Unsubscribe one-click, confirmation page
-- [ ] Bounce auto-pause, campaign overview
-- [ ] Exit-criteria tests
+- [x] Bounce auto-pause (3% of at least 100 sends) for mailboxes and campaigns; campaign overview
+- [x] Exit-criteria tests (`engine/send.int.test.ts`, `engine/inbox.int.test.ts`), plus the real SMTP/IMAP adapter against GreenMail in CI (`engine/imap.int.test.ts`)
 
 Deferred inside Phase 1 (tracked, not dropped): MX lookup during import, a virtualized leads
-table (the table pages 50 at a time with a keyset cursor), import presets beyond header
-auto-mapping, and the GreenMail IMAP service container in CI.
+table (the table pages 50 at a time with a keyset cursor), and import presets beyond header
+auto-mapping.
 
 **Exit criteria (integration tests against local SMTP/IMAP):**
 

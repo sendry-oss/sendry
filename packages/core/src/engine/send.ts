@@ -38,6 +38,7 @@ import { renderStep } from '../campaigns'
 import { blockedSet } from '../leads'
 import { mailboxServers, markMailboxError, sentTodayByMailbox } from '../mailboxes'
 import { systemContext } from '../context'
+import { checkBounceRate } from './bounce-guard'
 import { mailProvider, SendError, type SendResult } from './provider'
 import { isInWindow, randomGapMs, startOfZonedDay } from './time'
 import { unsubscribeUrl } from './tokens'
@@ -564,6 +565,7 @@ async function handleSendError(
         createdAt: now,
       })
     })
+    await checkBounceRate({ mailboxId: msg.mailboxId, campaignId: msg.campaignId }, now)
     return 'bounced'
   }
 

@@ -16,6 +16,7 @@ import {
   type InboundKind,
 } from '@sendry/db/schema'
 import { mailboxServers, markMailboxError } from '../mailboxes'
+import { checkBounceRate } from './bounce-guard'
 import { mailProvider } from './provider'
 
 type MailboxRow = typeof mailbox.$inferSelect
@@ -276,6 +277,9 @@ export async function handleInbound(
       : []
     if (!c || c.stopOnReply) await stopLead(tx, original, 'replied', 'Replied', now)
   })
+  if (inbound.kind === 'bounce' && inbound.bounce?.hard) {
+    await checkBounceRate({ mailboxId: original.mailboxId, campaignId: original.campaignId }, now)
+  }
   return { kind: inbound.kind, matched: true }
 }
 

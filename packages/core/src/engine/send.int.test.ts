@@ -22,6 +22,7 @@ import { resolveContext, type Ctx } from '../context'
 import { importLeads } from '../leads'
 import { createMailbox, setMailboxStatus } from '../mailboxes'
 import { listUserWorkspaces } from '../workspaces'
+import { checkBounceRate } from './bounce-guard'
 import { setMailProvider, SendError } from './provider'
 import { reconcileSending, schedulerTick, sendMessage, sweepQueued } from './send'
 import { isInWindow, zonedParts } from './time'
@@ -353,5 +354,38 @@ describe('send engine', () => {
     await run(MONDAY_9, new Date(MONDAY_9.getTime() + days(4)))
     expect(fake.sent).toHaveLength(2)
     expect(fake.sent[1]!.inReplyTo).toBe(`<srv.${fake.sent[0]!.messageId.slice(1, -1)}>`)
+  })
+
+  it('pauses the mailbox and campaign when hard bounces pass 3% of 100 sends', async () => {
+    const ctx = await ownerCtx('Engine Eleven')
+    const { boxes, campaign: c } = await setup(ctx, { leads: 1, mailboxes: ['j@outbound.test'] })
+    await launchCampaign(ctx, c.id, MONDAY_9)
+    const box = boxes[0]!
+    const row = (i: number, status: 'sent' | 'bounced') => ({
+      workspaceId: ctx.workspaceId,
+      direction: 'outbound' as const,
+      status,
+      mailboxId: box.id,
+      campaignId: c.id,
+      messageIdHeader: `<history-${i}@outbound.test>`,
+      fromEmail: box.email,
+      toEmail: `past${i}@lead.test`,
+      sentAt: MONDAY_9,
+    })
+    // 3 bounces in 100 is exactly 3%: not over the line.
+    await getDb()
+      .insert(message)
+      .values(Array.from({ length: 100 }, (_, i) => row(i, i < 3 ? 'bounced' : 'sent')))
+    expect(await checkBounceRate({ mailboxId: box.id, campaignId: c.id }, MONDAY_9)).toEqual({})
+
+    // One more hard bounce through the real send path tips it over.
+    fake.failures.set('lead0@company0.test', new SendError('550 No such user', 'permanent', 550))
+    const { queued } = await schedulerTick(MONDAY_9)
+    expect(await sendMessage(queued[0]!, MONDAY_9)).toBe('bounced')
+    const [b] = await getDb().select().from(mailbox).where(eq(mailbox.id, box.id))
+    expect(b!.status).toBe('paused')
+    expect(b!.statusReason).toMatch(/4 of 101 emails bounced/)
+    const [camp] = await getDb().select().from(campaign).where(eq(campaign.id, c.id))
+    expect(camp!.status).toBe('paused')
   })
 })

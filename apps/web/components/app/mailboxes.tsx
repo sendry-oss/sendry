@@ -486,8 +486,15 @@ function MailboxRow({ mailbox: m, canManage }: { mailbox: MailboxView; canManage
         </DropdownMenu>
       </div>
 
-      {m.status === 'error' && m.statusReason && (
-        <p className="text-destructive order-5 col-span-full text-xs">{m.statusReason}</p>
+      {m.statusReason && m.status !== 'active' && m.statusReason !== 'Paused by a teammate' && (
+        <p
+          className={cn(
+            'order-5 col-span-full text-xs',
+            m.status === 'error' ? 'text-destructive' : 'text-warning',
+          )}
+        >
+          {m.statusReason}
+        </p>
       )}
 
       <ConfirmDialog
