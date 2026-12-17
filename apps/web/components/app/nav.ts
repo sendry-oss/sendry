@@ -45,4 +45,5 @@ export const PAGE_TITLES: Record<string, string> = {
   '/settings/workspace': 'Settings',
   '/settings/members': 'Settings',
   '/settings/account': 'Settings',
+  '/settings/blocklist': 'Settings',
 }

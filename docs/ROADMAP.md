@@ -38,6 +38,22 @@ Goal: a real multi-step campaign sends from real mailboxes and stops correctly.
 - **Unsubscribe:** signed links, one-click endpoint, footer, global suppression.
 - **Campaign overview:** per-campaign counts (sent, replied, bounced, unsubscribed) and the per-lead status table.
 
+**Progress (updated on every push):**
+
+- [x] Schema for every Phase 1 table, one migration
+- [x] Send window, timezone and template logic (variables, fallbacks, seeded spintax)
+- [x] Mailboxes: SMTP/IMAP adapter, live connection check, presets, encrypted credentials, page
+- [x] Leads: CSV import with auto-mapping and chunking, dedup, lists, blocklist, page
+- [ ] Campaigns: sequence editor, schedule, mailboxes, preview, test send, launch
+- [ ] Send engine: scheduler tick, send job with claim, sweeper, reconciler, failure policy
+- [ ] Inbox sync: IMAP polling, reply, bounce and auto-reply detection, stop-on-reply
+- [ ] Bounce auto-pause, unsubscribe links and endpoint, campaign overview
+- [ ] Exit-criteria tests
+
+Deferred inside Phase 1 (tracked, not dropped): MX lookup during import, a virtualized leads
+table (the table pages 50 at a time with a keyset cursor), import presets beyond header
+auto-mapping, and the GreenMail IMAP service container in CI.
+
 **Exit criteria (integration tests against local SMTP/IMAP):**
 
 - a 3-step campaign to 50 leads sends exactly one email per lead per step, within windows and daily caps, with correct threading;

@@ -11,6 +11,7 @@ const GROUPS = [
     items: [
       { href: '/settings/workspace', label: 'General' },
       { href: '/settings/members', label: 'Members' },
+      { href: '/settings/blocklist', label: 'Blocklist' },
     ],
   },
   { label: 'You', items: [{ href: '/settings/account', label: 'Account' }] },
