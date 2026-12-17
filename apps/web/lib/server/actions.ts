@@ -5,6 +5,20 @@ import { redirect } from 'next/navigation'
 import { refresh } from 'next/cache'
 import { z } from 'zod'
 import {
+  addToBlocklist,
+  addToList,
+  createLead,
+  createList,
+  deleteLeads,
+  deleteList,
+  importLeads,
+  listLeads,
+  removeFromBlocklist,
+  setLeadStatus,
+  updateLead,
+  type ImportInput,
+  type LeadInput,
+  type LeadQuery,
   createMailbox,
   deleteMailbox,
   requireRole,
@@ -216,5 +230,90 @@ export async function deleteMailboxAction(id: string) {
   return run(async () => {
     const { ctx } = await requireContext()
     await deleteMailbox(ctx, z.uuid().parse(id))
+  })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Leads
+
+export async function importLeadsAction(input: ImportInput) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    const { errors, ...rest } = await importLeads(ctx, input)
+    return { ...rest, errors: errors.slice(0, 50) }
+  })
+}
+
+export async function listLeadsAction(query: LeadQuery) {
+  // Read-only: no refresh() needed, but keep the same error handling.
+  try {
+    const { ctx } = await requireContext()
+    return { ok: true as const, data: await listLeads(ctx, query) }
+  } catch (err) {
+    if (err && typeof err === 'object' && 'digest' in err) throw err
+    return { ok: false as const, error: err instanceof Error ? err.message : 'Failed to load' }
+  }
+}
+
+export async function createLeadAction(input: LeadInput, listId?: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await createLead(ctx, input, { listId: listId ? z.uuid().parse(listId) : undefined })
+  })
+}
+
+export async function updateLeadAction(id: string, input: Partial<LeadInput>) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await updateLead(ctx, z.uuid().parse(id), input)
+  })
+}
+
+export async function deleteLeadsAction(ids: string[]) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    return deleteLeads(ctx, z.array(z.uuid()).max(1000).parse(ids))
+  })
+}
+
+export async function setLeadStatusAction(id: string, status: 'active' | 'do_not_contact') {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await setLeadStatus(ctx, z.uuid().parse(id), z.enum(['active', 'do_not_contact']).parse(status))
+  })
+}
+
+export async function addToListAction(listId: string, leadIds: string[]) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await addToList(ctx, z.uuid().parse(listId), z.array(z.uuid()).max(1000).parse(leadIds))
+  })
+}
+
+export async function createListAction(name: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    return (await createList(ctx, name)).id
+  })
+}
+
+export async function deleteListAction(id: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await deleteList(ctx, z.uuid().parse(id))
+  })
+}
+
+export async function addToBlocklistAction(values: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    return addToBlocklist(ctx, z.string().max(100_000).parse(values), 'Added manually')
+  })
+}
+
+export async function removeFromBlocklistAction(id: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await removeFromBlocklist(ctx, z.uuid().parse(id))
   })
 }
