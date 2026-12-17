@@ -19,6 +19,12 @@ export default function Page() {
 async function Content() {
   const { ctx, user } = await requireContext()
   const [members, invites] = await Promise.all([listMembers(ctx), listPendingInvitations(ctx)])
+  const pending = invites.map((inv) => ({
+    id: inv.id,
+    email: inv.email,
+    role: inv.role,
+    expiresInDays: daysUntil(new Date(inv.expiresAt)),
+  }))
   const canManage = hasRole(ctx, 'admin')
   const isOwner = ctx.role === 'owner'
   return (
@@ -30,7 +36,12 @@ async function Content() {
         canManage={canManage}
         isOwner={isOwner}
       />
-      <PendingInvitations invites={invites} appUrl={env().APP_URL} canManage={canManage} />
+      <PendingInvitations invites={pending} appUrl={env().APP_URL} canManage={canManage} />
     </>
   )
+}
+
+/** Whole days from now until `date`; computed per request on the server. */
+function daysUntil(date: Date) {
+  return Math.round((date.getTime() - Date.now()) / 86_400_000)
 }

@@ -48,7 +48,7 @@ export function SequenceDiagram() {
     <section className="bg-card overflow-hidden rounded-xl border">
       <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-5">
         <h2 className="text-[15px] font-medium">How a campaign runs</h2>
-        <span className="meta">3 steps · 7 days</span>
+        <span className="meta">example · arrives in phase 1</span>
       </div>
       <p className="text-muted-foreground mt-1 max-w-xl px-5 text-sm">
         Each lead moves through your steps on its own clock, inside each mailbox&apos;s sending

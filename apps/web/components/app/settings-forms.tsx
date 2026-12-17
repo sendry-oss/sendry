@@ -2,7 +2,7 @@
 
 import { Copy, Monitor, Moon, MoreHorizontal, Sun } from 'lucide-react'
 import { useTheme } from 'next-themes'
-import { useEffect, useState, useSyncExternalStore, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -220,7 +220,7 @@ export function InviteForm({ canInviteOwner }: { canInviteOwner: boolean }) {
 }
 
 type Member = { id: string; userId: string; name: string; email: string; role: string }
-type Invite = { id: string; email: string; role: string | null; expiresAt: Date }
+type Invite = { id: string; email: string; role: string | null; expiresInDays: number }
 
 function PersonCell({ name, email, you }: { name: string; email: string; you?: boolean }) {
   return (
@@ -328,21 +328,6 @@ export function MembersTable({
   )
 }
 
-function useNow() {
-  // Stable on the server, live on the client: avoids hydration mismatches on relative dates.
-  return useSyncExternalStore(
-    () => () => {},
-    () => Date.now(),
-    () => 0,
-  )
-}
-
-function expiresIn(date: Date, now: number) {
-  if (!now) return ''
-  const days = Math.round((new Date(date).getTime() - now) / 86_400_000)
-  return days <= 0 ? 'expires today' : `expires in ${days}d`
-}
-
 export function PendingInvitations({
   invites,
   appUrl,
@@ -353,7 +338,6 @@ export function PendingInvitations({
   canManage: boolean
 }) {
   const [pending, exec] = useAction()
-  const now = useNow()
   if (invites.length === 0) return null
   return (
     <SettingsSection title="Pending invitations">
@@ -363,7 +347,8 @@ export function PendingInvitations({
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm">{inv.email}</p>
               <p className="meta mt-0.5">
-                {ROLE_LABEL[inv.role ?? 'member']?.toLowerCase()} · {expiresIn(inv.expiresAt, now)}
+                {ROLE_LABEL[inv.role ?? 'member']?.toLowerCase()} ·{' '}
+                {inv.expiresInDays <= 0 ? 'expires today' : `expires in ${inv.expiresInDays}d`}
               </p>
             </div>
             <Button
