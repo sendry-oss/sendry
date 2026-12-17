@@ -26,12 +26,14 @@
     "@sendry/db": "workspace:*",
     "@sendry/queue": "workspace:*",
     "@types/node": "^22",
+    "@types/smtp-server": "3.5.13",
     "postgres": "^3.4.11",
     "prettier": "^3",
     "prettier-plugin-tailwindcss": "^0.7",
+    "smtp-server": "3.21.9",
+    "tsx": "^4.23.16",
     "typescript": "^5",
-    "vitest": "^5.1.2",
-    "tsx": "^4.23.16"
+    "vitest": "^5.1.2"
   },
   "type": "module"
 }

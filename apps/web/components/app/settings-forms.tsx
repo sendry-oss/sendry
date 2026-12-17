@@ -2,9 +2,10 @@
 
 import { Copy, Monitor, Moon, MoreHorizontal, Sun } from 'lucide-react'
 import { useTheme } from 'next-themes'
-import { useEffect, useState, useTransition } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { useAction } from './use-action'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,28 +29,11 @@ import {
   renameWorkspaceAction,
   updateMemberRoleAction,
   updateProfileAction,
-  type ActionResult,
 } from '@/lib/server/actions'
 import { cn } from '@/lib/utils'
 import { ConfirmDialog } from './confirm-dialog'
 import { initials } from './initials'
 import { SettingsRow, SettingsSection } from './settings-layout'
-
-function useAction() {
-  const [pending, start] = useTransition()
-  const exec = <T,>(
-    fn: () => Promise<ActionResult<T>>,
-    success?: string,
-    after?: (r: ActionResult<T>) => void,
-  ) =>
-    start(async () => {
-      const res = await fn()
-      if (!res.ok) toast.error(res.error)
-      else if (success) toast.success(success)
-      after?.(res)
-    })
-  return [pending, exec] as const
-}
 
 const ROLE_LABEL: Record<string, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
 const ROLE_HELP: Record<string, string> = {

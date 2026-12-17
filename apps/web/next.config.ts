@@ -17,7 +17,16 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(import.meta.dirname, '../..'),
   // Workspace packages ship TypeScript source.
   transpilePackages: ['@sendry/core', '@sendry/db', '@sendry/config', '@sendry/queue'],
-  serverExternalPackages: ['bullmq', 'ioredis', 'postgres', 'pino', 'nodemailer'],
+  serverExternalPackages: [
+    'bullmq',
+    'ioredis',
+    'postgres',
+    'pino',
+    'nodemailer',
+    'imapflow',
+    'mailparser',
+    'papaparse',
+  ],
   poweredByHeader: false,
   turbopack: {
     rules: {

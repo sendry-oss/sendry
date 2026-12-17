@@ -4,7 +4,18 @@ import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { refresh } from 'next/cache'
 import { z } from 'zod'
-import { requireRole, SendryError, slugify, updateWorkspace } from '@sendry/core'
+import {
+  createMailbox,
+  deleteMailbox,
+  requireRole,
+  SendryError,
+  setMailboxStatus,
+  slugify,
+  updateMailbox,
+  updateWorkspace,
+  type MailboxInput,
+  type MailboxSettingsInput,
+} from '@sendry/core'
 import { getAuth, requireContext, requireSession } from './auth'
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
@@ -174,4 +185,36 @@ export async function acceptInvitationAction(invitationId: string) {
   })
   if (result.ok) redirect('/home')
   return result
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mailboxes
+
+export async function connectMailboxAction(input: MailboxInput) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    const box = await createMailbox(ctx, input)
+    return box.id
+  })
+}
+
+export async function updateMailboxAction(id: string, input: MailboxSettingsInput) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await updateMailbox(ctx, z.uuid().parse(id), input)
+  })
+}
+
+export async function setMailboxStatusAction(id: string, status: 'active' | 'paused') {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await setMailboxStatus(ctx, z.uuid().parse(id), z.enum(['active', 'paused']).parse(status))
+  })
+}
+
+export async function deleteMailboxAction(id: string) {
+  return run(async () => {
+    const { ctx } = await requireContext()
+    await deleteMailbox(ctx, z.uuid().parse(id))
+  })
 }

@@ -19,13 +19,15 @@ export type NavItem = {
   shortcut?: string
 }
 
-export const MAIN_NAV: NavItem[] = [{ title: 'Home', href: '/home', icon: House, shortcut: 'G H' }]
+export const MAIN_NAV: NavItem[] = [
+  { title: 'Home', href: '/home', icon: House, shortcut: 'G H' },
+  { title: 'Mailboxes', href: '/mailboxes', icon: Mail, shortcut: 'G M' },
+]
 
 /** Planned pages, shown in their own quiet group so the sidebar previews the product honestly. */
 export const ROADMAP_NAV: NavItem[] = [
   { title: 'Campaigns', href: '/campaigns', icon: Megaphone, phase: 1 },
   { title: 'Leads', href: '/leads', icon: Users, phase: 1 },
-  { title: 'Mailboxes', href: '/mailboxes', icon: Mail, phase: 1 },
   { title: 'Inbox', href: '/inbox', icon: Inbox, phase: 2 },
   { title: 'Analytics', href: '/analytics', icon: BarChart3, phase: 2 },
   { title: 'Warmup', href: '/warmup', icon: Flame, phase: 3 },
@@ -38,6 +40,7 @@ export const SETTINGS_NAV: NavItem[] = [
 /** Page titles for the header breadcrumb. */
 export const PAGE_TITLES: Record<string, string> = {
   '/home': 'Home',
+  '/mailboxes': 'Mailboxes',
   '/settings/workspace': 'Settings',
   '/settings/members': 'Settings',
   '/settings/account': 'Settings',
