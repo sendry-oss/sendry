@@ -187,6 +187,15 @@
   .enter {
     animation: enter 360ms var(--ease) both;
   }
+  /* A progress line driven by the --fill custom property (0 to 1): vertical on phones. */
+  .fill-bar {
+    transform: scaleY(var(--fill, 0));
+  }
+  @media (width >= 48rem) {
+    .fill-bar {
+      transform: scaleX(var(--fill, 0));
+    }
+  }
 }
 
 @keyframes enter {

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
+import { ActiveIndicator } from './motion'
 
 const GROUPS = [
   {
@@ -31,13 +32,19 @@ export function SettingsNav() {
               href={item.href}
               aria-current={pathname === item.href ? 'page' : undefined}
               className={cn(
-                'flex h-8 shrink-0 items-center rounded-md px-2 text-sm transition-colors',
+                'relative flex h-8 shrink-0 items-center rounded-md px-2 text-sm transition-colors',
                 pathname === item.href
-                  ? 'bg-accent text-foreground font-medium'
-                  : 'text-soft-foreground hover:bg-accent/60 hover:text-foreground',
+                  ? 'text-foreground font-medium'
+                  : 'text-soft-foreground hover:bg-accent/50 hover:text-foreground',
               )}
             >
-              {item.label}
+              {pathname === item.href && (
+                <ActiveIndicator
+                  id="settings-active"
+                  className="bg-accent absolute inset-0 rounded-md"
+                />
+              )}
+              <span className="relative">{item.label}</span>
             </Link>
           ))}
         </div>

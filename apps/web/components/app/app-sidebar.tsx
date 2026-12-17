@@ -21,6 +21,7 @@ import { MAIN_NAV, ROADMAP_NAV, SETTINGS_NAV, type NavItem } from './nav'
 import { UserMenu, type SidebarUser } from './user-menu'
 import { WorkspaceSwitcher, type SidebarWorkspace } from './workspace-switcher'
 import { openCommandMenu } from './command-menu'
+import { ActiveIndicator } from './motion'
 
 function NavLinks({ items }: { items: NavItem[] }) {
   const pathname = usePathname()
@@ -33,10 +34,16 @@ function NavLinks({ items }: { items: NavItem[] }) {
           (item.href.startsWith('/settings') && pathname.startsWith('/settings'))
         return (
           <SidebarMenuItem key={item.href}>
-            <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
+            <SidebarMenuButton
+              asChild
+              isActive={active}
+              tooltip={item.title}
+              className="relative data-active:bg-transparent"
+            >
               <Link href={item.href}>
-                <item.icon strokeWidth={1.75} />
-                <span>{item.title}</span>
+                {active && <ActiveIndicator id="sidebar-active" />}
+                <item.icon strokeWidth={1.75} className="relative" />
+                <span className="relative">{item.title}</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
